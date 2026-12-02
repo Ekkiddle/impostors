@@ -17,9 +17,16 @@ function getSupabaseClient(url: string, publishableKey: string): SupabaseClient 
 }
 
 type DatabasePlayer = Omit<Player, 'tasks'>;
-type TaskAssignment = { game_id: string; player_id: string; task_id: string };
+type TaskAssignment = { game_id: string; player_id: string; task_id: string; value?: number };
 type PlayerTaskRow = Pick<TaskAssignment, 'player_id' | 'task_id'>;
 type MapTaskRow = { task_id: string };
+
+export class SavedSessionNotFoundError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SavedSessionNotFoundError';
+  }
+}
 
 function formatSupabaseError(error: { message: string; code?: string; details?: string; hint?: string }): string {
   return [
@@ -201,7 +208,7 @@ class SupabaseManager {
       throw new Error(`Could not restore game: ${gameError.message}`);
     }
     if (!game) {
-      throw new Error('The saved game no longer exists.');
+      throw new SavedSessionNotFoundError('The saved game no longer exists.');
     }
 
     const { data: player, error: playerError } = await this.client
@@ -215,7 +222,7 @@ class SupabaseManager {
       throw new Error(`Could not restore player: ${playerError.message}`);
     }
     if (!player) {
-      throw new Error('The saved player is no longer in this game.');
+      throw new SavedSessionNotFoundError('The saved player is no longer in this game.');
     }
 
     this.gameId = game.id;
@@ -418,11 +425,14 @@ class SupabaseManager {
         throw new Error(`Could not assign player role: ${error.message}`);
       }
 
-      if (!isImpostor) {
-        GameUtils.shuffleArray(taskIds).slice(0, 3).forEach((taskId) => {
-          taskAssignments.push({ game_id: gameId, player_id: player.id, task_id: taskId });
+      GameUtils.shuffleArray(taskIds).slice(0, 3).forEach((taskId) => {
+        taskAssignments.push({
+          game_id: gameId,
+          player_id: player.id,
+          task_id: taskId,
+          ...(isImpostor ? { value: 0 } : {}),
         });
-      }
+      });
     }
 
     if (taskAssignments.length > 0) {

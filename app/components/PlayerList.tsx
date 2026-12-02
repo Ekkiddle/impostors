@@ -4,7 +4,7 @@ import SpaceManIcon from './SpaceManIcon';
 import LoadingDots from './LoadingIcon';
 
 export default function PlayerList() {
-  const { players, hostId } = useGame();
+  const { players, hostId, supabaseManager } = useGame();
 
   if (!players || Object.keys(players).length === 0) {
     return (
@@ -15,7 +15,7 @@ export default function PlayerList() {
     );
   }
 
-  const myId = sessionStorage.getItem('playerId');
+  const myId = supabaseManager.playerId;
   const sortedPlayers = Object.values(players).sort((first, second) => {
     if (first.id === myId) return -1;
     if (second.id === myId) return 1;

@@ -26,10 +26,7 @@ export default function JoinGamePage() {
     try {
       setLoading(true);
       setErrorMsg('');
-      const result = await joinGame(gameCode.trim().toUpperCase(), name.trim());
-      sessionStorage.setItem('gameId', result.gameCode);
-      sessionStorage.setItem('playerId', result.playerId);
-      sessionStorage.setItem('isHost', 'false');
+      await joinGame(gameCode.trim().toUpperCase(), name.trim());
       router.push('/game');
     } catch (error) {
       console.error('Error joining game:', error);

@@ -30,9 +30,9 @@ export default function HostScreen() {
       setLoading(true);
       setErrorMessage('');
       const result = await createGame(hostName);
-      sessionStorage.setItem('gameId', result.gameCode);
-      sessionStorage.setItem('playerId', result.playerId);
-      sessionStorage.setItem('isHost', 'true');
+      localStorage.setItem('gameCode', result.gameCode);
+      localStorage.setItem('playerId', result.playerId);
+      localStorage.setItem('isHost', 'true');
       router.push('/game');
     } catch (error) {
       console.error('Error creating game:', error);

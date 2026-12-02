@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, type ReactNode } from 'react';
 import type { Player, Game, MapTask, PlayerTask, PlayerMapTask } from '../types/databaseTypes';
-import SupabaseManager from './supabaseManager';
+import SupabaseManager, { SavedSessionNotFoundError } from './supabaseManager';
 import { TASK_DEFINITIONS } from '../types/tasks';
 import GameTaskManager from './gameTaskManager';
 
@@ -19,7 +19,7 @@ interface GameContextType {
   completedTasksPercentage: number;
   createGame: (hostName: string) => Promise<{ gameId: string; gameCode: string; playerId: string }>;
   deleteGame: (gameId: string) => Promise<void>;
-  joinGame: (gameId: string, playerName: string) => Promise<{ gameId: string; gameCode: string; playerId: string }>;
+  joinGame: (gameId: string, playerName: string) => Promise<void>;
   leaveGame: () => Promise<void>;
   startGame: () => Promise<void>;
   updatePlayer: (updates: Partial<Player>) => Promise<void>;
@@ -88,8 +88,23 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
       setHostId(game.host_id);
     });
 
-    const storedGameCode = sessionStorage.getItem('gameId');
-    const storedPlayerId = sessionStorage.getItem('playerId');
+    let storedGameCode = localStorage.getItem('gameCode');
+    let storedPlayerId = localStorage.getItem('playerId');
+    if (!storedGameCode && !storedPlayerId) {
+      const legacyGameCode = sessionStorage.getItem('gameId');
+      const legacyPlayerId = sessionStorage.getItem('playerId');
+      if (legacyGameCode && legacyPlayerId) {
+        storedGameCode = legacyGameCode;
+        storedPlayerId = legacyPlayerId;
+        localStorage.setItem('gameCode', storedGameCode);
+        localStorage.setItem('playerId', storedPlayerId);
+        const legacyIsHost = sessionStorage.getItem('isHost');
+        if (legacyIsHost) localStorage.setItem('isHost', legacyIsHost);
+        sessionStorage.removeItem('gameId');
+        sessionStorage.removeItem('playerId');
+        sessionStorage.removeItem('isHost');
+      }
+    }
     if (storedGameCode && storedPlayerId) {
       void (async () => {
         await supabaseManager.restoreSession(storedGameCode, storedPlayerId);
@@ -104,11 +119,12 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
         await refreshPlayers();
       })()
         .catch(error => {
-          ;
           console.error('Error restoring game session:', error);
-          sessionStorage.removeItem('gameId');
-          sessionStorage.removeItem('playerId');
-          sessionStorage.removeItem('isHost');
+          if (error instanceof SavedSessionNotFoundError) {
+            localStorage.removeItem('gameCode');
+            localStorage.removeItem('playerId');
+            localStorage.removeItem('isHost');
+          }
         })
         .finally(() => setSessionReady(true));
     } else {
@@ -235,16 +251,18 @@ export const GameProvider = ({ children }: { children: ReactNode }) => {
 
   const joinGame = async (gameId: string, playerName: string) => {
     const result = await supabaseManager.joinGame(gameId, playerName);
+    localStorage.setItem('gameCode', result.gameCode);
+    localStorage.setItem('playerId', result.playerId);
+    localStorage.setItem('isHost', 'false');
     setHostId(supabaseManager.hostId);
     await refreshPlayers();
-    return result;
   };
 
   const leaveGame = async () => {
     await supabaseManager.leaveGame();
-    sessionStorage.removeItem('gameId');
-    sessionStorage.removeItem('playerId');
-    sessionStorage.removeItem('isHost');
+    localStorage.removeItem('gameCode');
+    localStorage.removeItem('playerId');
+    localStorage.removeItem('isHost');
     setPlayers(null);
     setCurrentPlayer(null);
     setHostId(null);
