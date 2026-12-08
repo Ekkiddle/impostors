@@ -1,5 +1,6 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { Player, Game, GameResult, MapTask, PlayerTask, PlayerMapTask } from '../types/databaseTypes';
+import { parseMapGeometry, type MapData } from '../types/map';
 import GameUtils from './gameUtils';
 
 type SupabaseGlobal = typeof globalThis & {
@@ -310,6 +311,31 @@ class SupabaseManager {
       throw new Error(`Could not load tasks for map ${mapId}: ${formatSupabaseError(error)}`);
     }
     return data as MapTask[];
+  }
+
+  async loadMap(mapId: string): Promise<MapData> {
+    const { data: map, error } = await this.client
+      .from('maps')
+      .select('map_id, map_image, map_data')
+      .eq('map_id', mapId)
+      .maybeSingle();
+
+    if (error) {
+      throw new Error(`Could not load map ${mapId}: ${formatSupabaseError(error)}`);
+    }
+    if (!map) {
+      throw new Error(`Could not load map ${mapId}: map was not found.`);
+    }
+
+    const geometry = parseMapGeometry(map.map_data, mapId);
+    const tasks = await this.getMapTasks(mapId);
+
+    return {
+      mapId: map.map_id,
+      mapImage: map.map_image,
+      ...geometry,
+      tasks,
+    };
   }
 
   async getCompletedTasksValue(): Promise<number> {

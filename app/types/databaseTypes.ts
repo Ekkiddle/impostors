@@ -24,9 +24,15 @@ export interface Game {
 
 export interface MapTask {
     task_id: string;
-    map_location: string;
+    map_location: MapLocation | null;
     task_type: string;
-    sub_task_type: string;
+    sub_task_type: string | null;
+}
+
+export interface MapLocation {
+    x: number;
+    y: number;
+    room_id?: string;
 }
 
 export interface PlayerTask {
@@ -45,9 +51,9 @@ export interface PlayerMapTask {
     ready: boolean;
     completed: boolean;
     time_started: string | null; // time stamp
-    map_location: string;
+    map_location: MapLocation | null;
     task_type: string;
-    sub_task_type: string;
+    sub_task_type: string | null;
 }
 
 export interface GameResult {
