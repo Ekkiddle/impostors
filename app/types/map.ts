@@ -54,6 +54,7 @@ function isMapPoint(value: unknown): value is MapPoint {
 
 function isDoor(value: unknown): value is Door {
   return isRecord(value) &&
+    typeof value.id === 'string' &&
     (value.segmentIndex === undefined || (typeof value.segmentIndex === 'number' && Number.isInteger(value.segmentIndex) && value.segmentIndex >= 0)) &&
     (value.position === undefined || (typeof value.position === 'number' && Number.isFinite(value.position))) &&
     typeof value.offset === 'number' && Number.isFinite(value.offset) &&
@@ -61,31 +62,41 @@ function isDoor(value: unknown): value is Door {
     (value.orientation === 'left' || value.orientation === 'right');
 }
 
-function isMapRoom(value: unknown): value is MapRoom {
-  return isRecord(value) &&
-    typeof value.id === 'string' &&
-    typeof value.name === 'string' &&
-    isStringArray(value.wallIds);
-}
+function getMapGeometryIssue(value: unknown): string | null {
+  if (!isRecord(value)) return 'map_data must be an object.';
+  if (!Array.isArray(value.rooms)) return 'rooms must be an array.';
+  for (const [index, room] of value.rooms.entries()) {
+    if (!isRecord(room)) return `rooms[${index}] must be an object.`;
+    if (typeof room.id !== 'string') return `rooms[${index}].id must be a string.`;
+    if (typeof room.name !== 'string') return `rooms[${index}].name must be a string.`;
+    if (!isStringArray(room.wallIds)) return `rooms[${index}].wallIds must be an array of strings.`;
+  }
 
-function isMapWall(value: unknown): value is MapWall {
-  return isRecord(value) &&
-    typeof value.id === 'string' &&
-    Array.isArray(value.points) && value.points.every(isMapPoint) &&
-    isStringArray(value.roomIds) &&
-    Array.isArray(value.doors) && value.doors.every(isDoor);
+  if (!Array.isArray(value.walls)) return 'walls must be an array.';
+  for (const [index, wall] of value.walls.entries()) {
+    if (!isRecord(wall)) return `walls[${index}] must be an object.`;
+    if (typeof wall.id !== 'string') return `walls[${index}].id must be a string.`;
+    if (!Array.isArray(wall.points)) return `walls[${index}].points must be an array.`;
+    const invalidPointIndex = wall.points.findIndex((point) => !isMapPoint(point));
+    if (invalidPointIndex !== -1) return `walls[${index}].points[${invalidPointIndex}] must have finite numeric x and y coordinates.`;
+    if (!Array.isArray(wall.doors)) return `walls[${index}].doors must be an array.`;
+    const invalidDoorIndex = wall.doors.findIndex((door) => !isDoor(door));
+    if (invalidDoorIndex !== -1) return `walls[${index}].doors[${invalidDoorIndex}] has invalid door fields.`;
+  }
+
+  return null;
 }
 
 export function parseMapGeometry(value: unknown, mapId: string): MapGeometry {
-  if (
-    !isRecord(value) ||
-    !Array.isArray(value.rooms) ||
-    !value.rooms.every(isMapRoom) ||
-    !Array.isArray(value.walls) ||
-    !value.walls.every(isMapWall)
-  ) {
-    throw new Error(`Map ${mapId} contains invalid map geometry.`);
+  const issue = getMapGeometryIssue(value);
+  if (issue) {
+    console.error(`[Map geometry] Map ${mapId} is invalid: ${issue}`);
+    throw new Error(`Map ${mapId} contains invalid map geometry. ${issue}`);
   }
 
-  return { rooms: value.rooms, walls: value.walls };
+  const geometry = value as { rooms: unknown[]; walls: unknown[] };
+  return {
+    rooms: geometry.rooms as MapRoom[],
+    walls: geometry.walls as MapWall[],
+  };
 }
