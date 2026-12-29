@@ -1,10 +1,22 @@
 import type { MapPoint } from '../../types/map';
 
+export type MapEditMode = 'walls' | 'doors';
+
+export interface DoorSelection {
+    type: 'door';
+    wallId: string;
+    doorId: string;
+}
+
+export type MapSelection = DoorSelection | null;
+
 export interface MapState {
     scale: number;
     offset: { x: number; y: number };
     rotation: number;
     handlingMove: boolean; // who is currently handling the move event
+    editMode: MapEditMode;
+    selection: MapSelection;
 }
 
 export interface MapController extends MapState {
@@ -12,10 +24,12 @@ export interface MapController extends MapState {
     setOffset: (offset: { x: number; y: number }) => void;
     setRotation: (rotation: number) => void;
     setHandlingMove: (handlingMove: boolean) => void;
+    setEditMode: (mode: MapEditMode) => void;
+    setSelection: (selection: MapSelection) => void;
     handlePointerDown: (event: React.PointerEvent) => void;
     handlePointerMove: (point: MapPoint, pointerId: number) => void;
     handlePointerUp: (point: MapPoint | null, rawPoint?: MapPoint) => void;
-    onStateChanged: (callback: (state: MapState) => void) => void;
+    onStateChanged: (callback: (state: MapState) => void) => () => void;
     onWallTouch: (callback: (point: MapPoint, rawPoint?: MapPoint) => void) => () => void;
     onWallMove: (callback: (point: MapPoint, pointerId: number) => void) => () => void;
     getSnapshot: () => MapState;
@@ -27,6 +41,8 @@ export const createMapController = (): MapController => {
         offset: { x: 0, y: 0 },
         rotation: 0,
         handlingMove: false,
+        editMode: 'walls',
+        selection: null,
     };
     const stateSubscribers: ((state: MapState) => void)[] = [];
     const wallTouchSubscribers: ((point: MapPoint, rawPoint?: MapPoint) => void)[] = [];
@@ -50,6 +66,14 @@ export const createMapController = (): MapController => {
         },
         setHandlingMove: (handlingMove: boolean) => {
             state = { ...state, handlingMove };
+            notifyStateChange();
+        },
+        setEditMode: (editMode) => {
+            state = { ...state, editMode, selection: null };
+            notifyStateChange();
+        },
+        setSelection: (selection) => {
+            state = { ...state, selection };
             notifyStateChange();
         },
         setScale: (scale) => {
@@ -76,6 +100,12 @@ export const createMapController = (): MapController => {
         },
         onStateChanged: (callback) => {
             stateSubscribers.push(callback);
+            return () => {
+                const subscriberIndex = stateSubscribers.indexOf(callback);
+                if (subscriberIndex !== -1) {
+                    stateSubscribers.splice(subscriberIndex, 1);
+                }
+            };
         },
         onWallTouch: (callback) => {
             wallTouchSubscribers.push(callback);

@@ -286,10 +286,16 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
     };
 
     const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>, cancelled = false) => {
-        if (!activePointersRef.current.has(e.pointerId)) return;
+        const target = e.target instanceof Element ? e.target : null;
+        const suppressTapTarget = target?.closest("[data-map-suppress-tap]");
+        if (!activePointersRef.current.has(e.pointerId)) {
+            suppressTapTarget?.removeAttribute("data-map-suppress-tap");
+            return;
+        }
 
         activePointersRef.current.delete(e.pointerId);
         pinchStartRef.current = null;
+        suppressTapTarget?.removeAttribute("data-map-suppress-tap");
 
         const remainingPointers = Array.from(activePointersRef.current.values());
         if (remainingPointers.length >= 2) {
@@ -298,7 +304,7 @@ export const MapCanvas: React.FC<MapCanvasProps> = ({
             if (startRef.current) {
                 const dx = e.clientX - startRef.current.x;
                 const dy = e.clientY - startRef.current.y;
-                if (!cancelled && Math.hypot(dx, dy) < 5) {
+                if (!cancelled && !suppressTapTarget && Math.hypot(dx, dy) < 5) {
                     const current = cameraRef.current;
                     const world = screenToWorld(e.clientX, e.clientY, current);
                     const gridSize = gridSizing(current.zoom);

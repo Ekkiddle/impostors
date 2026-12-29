@@ -33,15 +33,15 @@ export default function MapCreator() {
     };
 
     return (
-        <div className="relative flex h-dvh w-full flex-col gap-3 overflow-hidden p-4 sm:p-5 font-orbitron">
+        <div className="map-creator-layout relative flex h-dvh w-full flex-col gap-3 overflow-hidden p-4 sm:p-5 font-orbitron">
             <SpaceBackground className='-z-10' />
             <Link
                 href="/settings"
-                className="z-50 min-w-[4.5rem] shrink-0 self-start rounded-lg border-2 border-slate-400 bg-slate-700 px-3 py-2 text-center text-sm font-medium text-white transition hover:bg-slate-600"
+                className="map-creator-back z-50 min-w-[4.5rem] shrink-0 self-start rounded-lg border-2 border-slate-400 bg-slate-700 px-3 py-2 text-center text-sm font-medium text-white transition hover:bg-slate-600"
             >
                 Back
             </Link>
-            <div className="min-h-0 flex-1">
+            <div className="map-creator-content min-h-0 min-w-0 flex-1">
                 {mode === "checking" && (
                     <div className="flex h-full items-center justify-center text-white">Checking for a saved draft...</div>
                 )}

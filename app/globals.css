@@ -25,6 +25,13 @@ body {
 }
 
 @media (orientation: landscape) {
+  .map-creator-layout {
+    flex-direction: row;
+    align-items: stretch;
+  }
+}
+
+@media (orientation: landscape) {
   .play-page-layout {
     flex-direction: row;
     align-items: stretch;

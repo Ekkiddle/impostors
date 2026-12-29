@@ -7,6 +7,8 @@ export interface MapPoint {
 
 export interface Door {
   id: string;
+  segmentIndex?: number;
+  position?: number;
   offset: number;
   width: number;
   orientation: 'left' | 'right';
@@ -51,6 +53,8 @@ function isMapPoint(value: unknown): value is MapPoint {
 
 function isDoor(value: unknown): value is Door {
   return isRecord(value) &&
+    (value.segmentIndex === undefined || (typeof value.segmentIndex === 'number' && Number.isInteger(value.segmentIndex) && value.segmentIndex >= 0)) &&
+    (value.position === undefined || (typeof value.position === 'number' && Number.isFinite(value.position))) &&
     typeof value.offset === 'number' && Number.isFinite(value.offset) &&
     typeof value.width === 'number' && Number.isFinite(value.width) &&
     (value.orientation === 'left' || value.orientation === 'right');
