@@ -7,10 +7,11 @@ import type { Door, MapData, MapGeometry } from "../../types/map";
 import { MapCanvas } from "./MapCanvas";
 import { createMapController } from "./MapController";
 import { saveMapDraft, type MapDraft } from "./MapDraft";
+import Rooms from "./Rooms";
 import { Walls } from "./Walls";
 import { createMapDocument } from "./MapDocument";
 
-export default function Map({ mapData, draft }: { mapData?: MapData; draft?: MapDraft }) {
+export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?: MapData; draft?: MapDraft; mapName?: string }) {
     // Divide each mapData into its components
     // Components:
     // rooms (coords, polygons, text)
@@ -21,6 +22,10 @@ export default function Map({ mapData, draft }: { mapData?: MapData; draft?: Map
     const [document] = useState(() => createMapDocument({
         walls: draft?.geometry.walls ?? mapData?.walls ?? [],
     }));
+    const mapName = mapNameProp ?? draft?.mapName ?? mapData?.mapName ?? 'Untitled';
+    const savedMapName = draft?.mapName ?? mapData?.mapName;
+    const remainsSaved = (draft?.isSaved ?? Boolean(mapData?.mapId)) &&
+        (savedMapName === undefined || mapName === savedMapName);
     const [controllerState, setControllerState] = useState(controller.getSnapshot());
     const [wallState, setWallState] = useState(document.wallState);
     const [menuExpanded, setMenuExpanded] = useState(true);
@@ -31,7 +36,7 @@ export default function Map({ mapData, draft }: { mapData?: MapData; draft?: Map
         const mapId = draft?.mapId ?? mapData?.mapId ?? null;
         const rooms = draft?.geometry.rooms ?? mapData?.rooms ?? [];
         const tasks = draft?.tasks ?? mapData?.tasks ?? [];
-        const persistDraft = (walls: MapGeometry["walls"]) => {
+        const persistDraft = (walls: MapGeometry["walls"], isSaved: boolean) => {
             const geometry: MapGeometry = {
                 rooms,
                 walls,
@@ -39,6 +44,8 @@ export default function Map({ mapData, draft }: { mapData?: MapData; draft?: Map
             const draft: MapDraft = {
                 version: 1,
                 mapId,
+                isSaved,
+                mapName,
                 updatedAt: new Date().toISOString(),
                 geometry,
                 tasks,
@@ -46,9 +53,14 @@ export default function Map({ mapData, draft }: { mapData?: MapData; draft?: Map
             saveMapDraft(draft);
         };
 
-        persistDraft(document.wallState.walls);
-        return document.onWallStateChange((wallState) => persistDraft(wallState.walls));
-    }, [document, draft, mapData]);
+        let previousWalls = document.wallState.walls;
+        persistDraft(previousWalls, remainsSaved);
+        return document.onWallStateChange((wallState) => {
+            const geometryChanged = wallState.walls !== previousWalls;
+            previousWalls = wallState.walls;
+            persistDraft(wallState.walls, remainsSaved && !geometryChanged);
+        });
+    }, [document, draft, mapData, mapName, remainsSaved]);
 
     const selection = controllerState.selection;
     const selectedWall = selection?.type === 'door'
@@ -235,7 +247,7 @@ export default function Map({ mapData, draft }: { mapData?: MapData; draft?: Map
                 className="w-full h-full"
                 mapController={controller}
             >
-                {/* Render walls */}
+                <Rooms mapDocument={document} />
                 <Walls mapController={controller} mapDocument={document} />
             </MapCanvas>
         </div>

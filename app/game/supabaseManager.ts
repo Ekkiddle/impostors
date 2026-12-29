@@ -1,6 +1,6 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { Player, Game, GameResult, MapTask, PlayerTask, PlayerMapTask } from '../types/databaseTypes';
-import { parseMapGeometry, type MapData } from '../types/map';
+import { parseMapGeometry, type MapData, type MapGeometry } from '../types/map';
 import GameUtils from './gameUtils';
 
 type SupabaseGlobal = typeof globalThis & {
@@ -21,6 +21,11 @@ type DatabasePlayer = Omit<Player, 'tasks'>;
 type TaskAssignment = { game_id: string; player_id: string; task_id: string; value?: number };
 type PlayerTaskRow = Pick<TaskAssignment, 'player_id' | 'task_id'>;
 type MapTaskRow = { task_id: string };
+
+export interface MapSummary {
+  mapId: string;
+  mapName: string;
+}
 
 export class SavedSessionNotFoundError extends Error {
   constructor(message: string) {
@@ -316,7 +321,7 @@ class SupabaseManager {
   async loadMap(mapId: string): Promise<MapData> {
     const { data: map, error } = await this.client
       .from('maps')
-      .select('map_id, map_image, map_data')
+      .select('map_id, map_name, map_image, map_data')
       .eq('map_id', mapId)
       .maybeSingle();
 
@@ -332,10 +337,61 @@ class SupabaseManager {
 
     return {
       mapId: map.map_id,
+      mapName: map.map_name,
       mapImage: map.map_image,
       ...geometry,
       tasks,
     };
+  }
+
+  async getMaps(): Promise<MapSummary[]> {
+    const { data, error } = await this.client
+      .from('maps')
+      .select('map_id, map_name')
+      .order('map_name', { ascending: true });
+
+    if (error) {
+      throw new Error(`Could not load maps: ${formatSupabaseError(error)}`);
+    }
+
+    return data.map((map) => ({ mapId: map.map_id, mapName: map.map_name }));
+  }
+
+  async saveMap(
+    mapId: string | null,
+    mapName: string,
+    geometry: MapGeometry
+  ): Promise<string> {
+    const normalizedName = mapName.trim();
+    if (!normalizedName) throw new Error('Enter a name for this map before saving.');
+
+    const resolvedMapId = mapId ?? crypto.randomUUID();
+    let mapImage: string | null = null;
+    if (mapId) {
+      const { data: existingMap, error: existingMapError } = await this.client
+        .from('maps')
+        .select('map_image')
+        .eq('map_id', mapId)
+        .maybeSingle();
+      if (existingMapError) {
+        throw new Error(`Could not load map before saving: ${formatSupabaseError(existingMapError)}`);
+      }
+      mapImage = existingMap?.map_image ?? null;
+    }
+
+    const { error: mapError } = await this.client
+      .from('maps')
+      .upsert({
+        map_id: resolvedMapId,
+        map_name: normalizedName,
+        map_image: mapImage,
+        map_data: geometry,
+      }, { onConflict: 'map_id' });
+    if (mapError) {
+      throw new Error(`Could not save map: ${formatSupabaseError(mapError)}`);
+    }
+
+    return resolvedMapId;
   }
 
   async getCompletedTasksValue(): Promise<number> {

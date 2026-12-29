@@ -29,6 +29,17 @@ body {
     flex-direction: row;
     align-items: stretch;
   }
+
+  .map-creator-toolbar {
+    width: clamp(10rem, 22vw, 14rem);
+    flex: 0 0 clamp(10rem, 22vw, 14rem);
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .map-creator-toolbar .map-creator-back {
+    align-self: stretch;
+  }
 }
 
 @media (orientation: landscape) {

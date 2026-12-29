@@ -35,6 +35,7 @@ export interface MapData extends MapGeometry {
   mapId: string;
   mapImage: string | null;
   tasks: MapTask[];
+  mapName?: string;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

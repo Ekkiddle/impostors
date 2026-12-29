@@ -101,7 +101,7 @@ function screenToMapPoint(svg: SVGSVGElement, clientX: number, clientY: number) 
     return { x: point.x, y: point.y };
 }
 
-function getDoorPaths(wall: MapWall, placement: DoorPlacement) {
+export function getDoorPaths(wall: MapWall, placement: DoorPlacement) {
     const start = wall.points[placement.segmentIndex];
     const end = wall.points[placement.segmentIndex + 1];
     if (!start || !end) return null;
@@ -128,6 +128,7 @@ function getDoorPaths(wall: MapWall, placement: DoorPlacement) {
     return {
         arc: `M ${jamb.x} ${jamb.y} A ${placement.width} ${placement.width} 0 0 ${sweep} ${swingEnd.x} ${swingEnd.y}`,
         leaf: `M ${hinge.x} ${hinge.y} L ${swingEnd.x} ${swingEnd.y}`,
+        sector: `M ${hinge.x} ${hinge.y} L ${jamb.x} ${jamb.y} A ${placement.width} ${placement.width} 0 0 ${sweep} ${swingEnd.x} ${swingEnd.y} Z`,
     };
 }
 
