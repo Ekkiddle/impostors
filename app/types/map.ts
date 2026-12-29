@@ -6,15 +6,15 @@ export interface MapPoint {
 }
 
 export interface Door {
+  id: string;
   offset: number;
+  width: number;
   orientation: 'left' | 'right';
 }
 
 export interface MapWall {
   id: string;
-  start: MapPoint;
-  end: MapPoint;
-  roomIds: string[];
+  points: MapPoint[];
   doors: Door[];
 }
 
@@ -52,6 +52,7 @@ function isMapPoint(value: unknown): value is MapPoint {
 function isDoor(value: unknown): value is Door {
   return isRecord(value) &&
     typeof value.offset === 'number' && Number.isFinite(value.offset) &&
+    typeof value.width === 'number' && Number.isFinite(value.width) &&
     (value.orientation === 'left' || value.orientation === 'right');
 }
 
@@ -65,8 +66,7 @@ function isMapRoom(value: unknown): value is MapRoom {
 function isMapWall(value: unknown): value is MapWall {
   return isRecord(value) &&
     typeof value.id === 'string' &&
-    isMapPoint(value.start) &&
-    isMapPoint(value.end) &&
+    Array.isArray(value.points) && value.points.every(isMapPoint) &&
     isStringArray(value.roomIds) &&
     Array.isArray(value.doors) && value.doors.every(isDoor);
 }
