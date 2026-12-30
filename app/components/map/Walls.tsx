@@ -457,6 +457,7 @@ export const Walls: React.FC<WallProps> = ({ mapController, mapDocument }) => {
         })
         : wallState.walls;
     displayedWalls.forEach((wall) => {
+        if (wall.style === 'invisible') return;
         wall.points.forEach((point) => {
             const key = movingNode &&
                 point.x === movingNode.position.x &&
@@ -524,6 +525,10 @@ export const Walls: React.FC<WallProps> = ({ mapController, mapDocument }) => {
                                 const selectWall =
                                     currentWallState.lastWallIndex !== index || !fullWallSelected;
                                 setFullWallSelected(selectWall);
+                                const selectedWall = currentWallState.walls[index];
+                                mapController.setSelection(selectWall && selectedWall
+                                    ? { type: 'wall', wallId: selectedWall.id }
+                                    : null);
                                 mapDocument.updateWallState({
                                     ...currentWallState,
                                     lastWallpoint: null,
@@ -557,7 +562,7 @@ export const Walls: React.FC<WallProps> = ({ mapController, mapDocument }) => {
                     <DoorWall
                         wall={wall}
                         editMode={editMode}
-                        selectedDoorId={selection?.wallId === wall.id ? selection.doorId : null}
+                        selectedDoorId={selection?.type === 'door' && selection.wallId === wall.id ? selection.doorId : null}
                         onSelectDoor={(doorId) => mapController.setSelection({ type: 'door', wallId: wall.id, doorId })}
                         onMoveDoor={(doorId, position) => handleDoorMove(wall.id, doorId, position)}
                     />

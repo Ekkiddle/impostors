@@ -1,6 +1,6 @@
 import { createClient, type RealtimeChannel, type SupabaseClient } from '@supabase/supabase-js';
 import type { Player, Game, GameResult, MapTask, PlayerTask, PlayerMapTask } from '../types/databaseTypes';
-import { parseMapGeometry, type MapData, type MapGeometry } from '../types/map';
+import { parseMapGeometry, serializeMapGeometry, type MapData, type MapGeometry } from '../types/map';
 import GameUtils from './gameUtils';
 
 type SupabaseGlobal = typeof globalThis & {
@@ -385,7 +385,7 @@ class SupabaseManager {
         map_id: resolvedMapId,
         map_name: normalizedName,
         map_image: mapImage,
-        map_data: geometry,
+        map_data: serializeMapGeometry(geometry),
       }, { onConflict: 'map_id' });
     if (mapError) {
       throw new Error(`Could not save map: ${formatSupabaseError(mapError)}`);

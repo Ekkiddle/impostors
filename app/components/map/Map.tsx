@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { MdCancel, MdCheckCircle, MdExpandLess, MdExpandMore, MdRedo, MdUndo } from "react-icons/md";
-import type { Door, MapData, MapGeometry } from "../../types/map";
+import type { Door, MapData, MapGeometry, MapWall, WallStyle } from "../../types/map";
 import { MapCanvas } from "./MapCanvas";
 import { createMapController } from "./MapController";
 import { saveMapDraft, type MapDraft } from "./MapDraft";
@@ -65,6 +65,8 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
     const selection = controllerState.selection;
     const selectedWall = selection?.type === 'door'
         ? wallState.walls.find((wall) => wall.id === selection.wallId)
+        : selection?.type === 'wall'
+            ? wallState.walls.find((wall) => wall.id === selection.wallId)
         : undefined;
     const selectedDoor = selectedWall?.doors.find((door) => door.id === (selection?.type === 'door' ? selection.doorId : null));
 
@@ -80,6 +82,16 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
             doors: wall.doors.map((door) => door.id === selection.doorId ? update(door) : door),
         };
         document.updateWallState({ ...currentWallState, walls: newWalls });
+    };
+
+    const updateSelectedWall = (update: (wall: MapWall) => MapWall) => {
+        if (selection?.type !== 'wall') return;
+        const wallIndex = wallState.walls.findIndex((wall) => wall.id === selection.wallId);
+        const wall = wallState.walls[wallIndex];
+        if (!wall) return;
+        const newWalls = [...wallState.walls];
+        newWalls[wallIndex] = update(wall);
+        document.updateWallState({ ...wallState, walls: newWalls });
     };
 
     const removeSelectedDoor = () => {
@@ -101,7 +113,7 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
 
     const acceptCurrentEdit = () => {
         document.accept();
-        if (controllerState.editMode === 'doors') controller.setSelection(null);
+        controller.setSelection(null);
     };
 
     const deleteCurrentSelection = () => {
@@ -110,6 +122,7 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
             return;
         }
         document.delete();
+        controller.setSelection(null);
     };
 
     return (
@@ -192,7 +205,30 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
                         <div className="max-h-24 overflow-y-auto overscroll-contain">
                             <div className="flex min-h-max flex-col gap-2 p-2">
                                 <div>
-                                    {controllerState.editMode === 'doors' && selectedDoor && selectedWall ? (
+                                    {controllerState.editMode === 'walls' && selection?.type === 'wall' && selectedWall ? (
+                                        <div className="flex flex-col gap-2">
+                                            <label className="flex items-center justify-between gap-3">
+                                                <span>Wall style</span>
+                                                <select
+                                                    value={selectedWall.style ?? 'solid'}
+                                                    className="border border-white/25 bg-black px-1.5 py-1 text-xs text-white"
+                                                    onChange={(event) => updateSelectedWall((wall) => ({ ...wall, style: event.target.value as WallStyle }))}
+                                                >
+                                                    <option value="solid">Solid</option>
+                                                    <option value="temporary">Temporary</option>
+                                                    <option value="invisible">Invisible</option>
+                                                </select>
+                                            </label>
+                                            <label className="flex items-center justify-between gap-3">
+                                                <span>Room boundary</span>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={selectedWall.createsRoomBoundary ?? true}
+                                                    onChange={(event) => updateSelectedWall((wall) => ({ ...wall, createsRoomBoundary: event.target.checked }))}
+                                                />
+                                            </label>
+                                        </div>
+                                    ) : controllerState.editMode === 'doors' && selectedDoor && selectedWall ? (
                                         <div className="flex flex-col gap-2">
                                             <label className="flex items-center justify-between gap-3">
                                                 <span>Width</span>

@@ -8,7 +8,12 @@ export interface DoorSelection {
     doorId: string;
 }
 
-export type MapSelection = DoorSelection | null;
+export interface WallSelection {
+    type: 'wall';
+    wallId: string;
+}
+
+export type MapSelection = DoorSelection | WallSelection | null;
 
 export interface MapState {
     scale: number;

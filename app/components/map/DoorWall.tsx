@@ -233,9 +233,11 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
                 const segmentDoors = placements
                     .filter((placement) => placement.segmentIndex === segmentIndex)
                     .sort((a, b) => a.position - b.position);
+                const isVisible = wall.style !== 'invisible';
+                const strokeDasharray = wall.style === 'temporary' ? '6 4' : undefined;
                 const strokes: React.ReactNode[] = [];
                 let cursor = 0;
-                for (const placement of segmentDoors) {
+                for (const placement of isVisible ? segmentDoors : []) {
                     if (placement.position > cursor) {
                         strokes.push(
                             <line
@@ -244,15 +246,16 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
                                 y1={start.y + dy * cursor / length}
                                 x2={start.x + dx * placement.position / length}
                                 y2={start.y + dy * placement.position / length}
-                                stroke="white"
+                                stroke={wall.style === 'temporary' ? '#fbbf24' : 'white'}
                                 strokeWidth="2"
+                                strokeDasharray={strokeDasharray}
                                 vectorEffect="non-scaling-stroke"
                             />
                         );
                     }
                     cursor = Math.max(cursor, placement.position + placement.width);
                 }
-                if (cursor < length) {
+                if (isVisible && cursor < length) {
                     strokes.push(
                         <line
                             key="after-doors"
@@ -260,15 +263,16 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
                             y1={start.y + dy * cursor / length}
                             x2={end.x}
                             y2={end.y}
-                            stroke="white"
+                            stroke={wall.style === 'temporary' ? '#fbbf24' : 'white'}
                             strokeWidth="2"
+                            strokeDasharray={strokeDasharray}
                             vectorEffect="non-scaling-stroke"
                         />
                     );
                 }
                 return <g key={segmentIndex}>{strokes}</g>;
             })}
-            {placements.map((placement) => {
+            {wall.style !== 'invisible' && placements.map((placement) => {
                 const paths = getDoorPaths(wall, placement);
                 if (!paths) return null;
                 const selected = selectedDoorId === placement.door.id;

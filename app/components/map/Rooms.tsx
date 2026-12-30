@@ -47,6 +47,7 @@ export function deriveRooms(walls: MapWall[]): DerivedRoom[] {
     };
 
     for (const wall of walls) {
+        if (wall.createsRoomBoundary === false) continue;
         const nodeIds = wall.points.map(getNodeId);
         for (let segmentIndex = 0; segmentIndex < nodeIds.length - 1; segmentIndex += 1) {
             const from = nodeIds[segmentIndex];
