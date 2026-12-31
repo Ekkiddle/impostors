@@ -1,6 +1,6 @@
 // track the map state. Like walls, rooms, etc.
 // track the map state. Like walls, rooms, etc.
-import type { MapPoint, MapWall } from '../../types/map';
+import type { MapGeometry, MapNodes, MapWall } from '../../types/map';
 
 export enum SelectionEnum {
     Accept = "ACCEPT",
@@ -8,9 +8,10 @@ export enum SelectionEnum {
 }
 
 export interface WallState {
-    walls: MapWall[];
-    lastWallpoint: MapPoint | null;
-    lastWallIndex: number | null;
+    rooms: MapGeometry['rooms'];
+    nodes: MapNodes[];
+    edges: MapWall[];
+    lastNodeId: string | null;
 }
 
 export interface MapDocumentState {
@@ -18,7 +19,7 @@ export interface MapDocumentState {
 }
 
 export interface MapDocumentProps {
-    walls?: MapWall[];
+    geometry: MapGeometry;
 }
 
 export interface MapDocument extends MapDocumentState {
@@ -35,9 +36,8 @@ export interface MapDocument extends MapDocumentState {
 export const createMapDocument = (props: MapDocumentProps): MapDocument => {
     let state: MapDocumentState = {
         wallState: {
-            walls: props.walls ?? [],
-            lastWallpoint: null,
-            lastWallIndex: null,
+            ...props.geometry,
+            lastNodeId: null,
         }
     };
 
@@ -88,7 +88,11 @@ export const createMapDocument = (props: MapDocumentProps): MapDocument => {
             notifySelectionEvent(SelectionEnum.Delete);
         },
         updateWallState: (wallState: WallState) => {
-            if (wallState.walls !== state.wallState.walls) {
+            if (
+                wallState.edges !== state.wallState.edges ||
+                wallState.nodes !== state.wallState.nodes ||
+                wallState.rooms !== state.wallState.rooms
+            ) {
                 undoStack.push(state);
                 redoStack = [];
             }

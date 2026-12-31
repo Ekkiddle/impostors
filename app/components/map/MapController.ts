@@ -1,4 +1,4 @@
-import type { MapPoint } from '../../types/map';
+import type { MapPoint, WallStyle } from '../../types/map';
 
 export type MapEditMode = 'walls' | 'doors';
 
@@ -21,6 +21,7 @@ export interface MapState {
     rotation: number;
     handlingMove: boolean; // who is currently handling the move event
     editMode: MapEditMode;
+    wallMode: WallStyle;
     selection: MapSelection;
 }
 
@@ -30,6 +31,7 @@ export interface MapController extends MapState {
     setRotation: (rotation: number) => void;
     setHandlingMove: (handlingMove: boolean) => void;
     setEditMode: (mode: MapEditMode) => void;
+    setWallMode: (mode: WallStyle) => void;
     setSelection: (selection: MapSelection) => void;
     handlePointerDown: (event: React.PointerEvent) => void;
     handlePointerMove: (point: MapPoint, pointerId: number) => void;
@@ -47,6 +49,7 @@ export const createMapController = (): MapController => {
         rotation: 0,
         handlingMove: false,
         editMode: 'walls',
+        wallMode: 'solid',
         selection: null,
     };
     const stateSubscribers: ((state: MapState) => void)[] = [];
@@ -69,12 +72,19 @@ export const createMapController = (): MapController => {
         get handlingMove() {
             return state.handlingMove;
         },
+        get wallMode() {
+            return state.wallMode;
+        },
         setHandlingMove: (handlingMove: boolean) => {
             state = { ...state, handlingMove };
             notifyStateChange();
         },
         setEditMode: (editMode) => {
             state = { ...state, editMode, selection: null };
+            notifyStateChange();
+        },
+        setWallMode: (wallMode) => {
+            state = { ...state, wallMode };
             notifyStateChange();
         },
         setSelection: (selection) => {

@@ -1,5 +1,5 @@
 import type { MapTask } from "../../types/databaseTypes";
-import type { MapGeometry } from "../../types/map";
+import { parseMapGeometry, type MapGeometry } from "../../types/map";
 
 export interface MapDraft {
     version: 1;
@@ -21,16 +21,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function parseMapDraft(value: unknown): MapDraft | null {
     if (!isRecord(value) || !isRecord(value.geometry)) return null;
     if (value.version !== 1 || (value.mapId !== null && typeof value.mapId !== "string")) return null;
-    if (typeof value.updatedAt !== "string" || !Array.isArray(value.geometry.rooms) || !Array.isArray(value.geometry.walls)) return null;
+    if (typeof value.updatedAt !== "string") return null;
     if (!Array.isArray(value.tasks) || (value.mapName !== undefined && typeof value.mapName !== "string")) return null;
     if (value.isSaved !== undefined && typeof value.isSaved !== "boolean") return null;
+    let geometry: MapGeometry;
+    try {
+        geometry = parseMapGeometry(value.geometry, typeof value.mapId === "string" ? value.mapId : "draft");
+    } catch {
+        return null;
+    }
 
     return {
         version: 1,
         mapId: value.mapId,
         isSaved: value.isSaved ?? value.mapId !== null,
         updatedAt: value.updatedAt,
-        geometry: value.geometry as unknown as MapGeometry,
+        geometry,
         tasks: value.tasks as MapTask[],
         ...(typeof value.mapName === "string" ? { mapName: value.mapName } : {}),
     };

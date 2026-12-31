@@ -4,6 +4,7 @@ import type { MapEditMode } from './MapController';
 
 interface DoorWallProps {
     wall: MapWall;
+    points: MapPoint[];
     editMode: MapEditMode;
     selectedDoorId: string | null;
     onSelectDoor: (doorId: string) => void;
@@ -101,9 +102,9 @@ function screenToMapPoint(svg: SVGSVGElement, clientX: number, clientY: number) 
     return { x: point.x, y: point.y };
 }
 
-export function getDoorPaths(wall: MapWall, placement: DoorPlacement) {
-    const start = wall.points[placement.segmentIndex];
-    const end = wall.points[placement.segmentIndex + 1];
+export function getDoorPaths(points: MapPoint[], placement: DoorPlacement) {
+    const start = points[placement.segmentIndex];
+    const end = points[placement.segmentIndex + 1];
     if (!start || !end) return null;
     const length = Math.hypot(end.x - start.x, end.y - start.y);
     if (length === 0) return null;
@@ -132,7 +133,7 @@ export function getDoorPaths(wall: MapWall, placement: DoorPlacement) {
     };
 }
 
-const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onSelectDoor, onMoveDoor }) => {
+const DoorWall: React.FC<DoorWallProps> = ({ wall, points, editMode, selectedDoorId, onSelectDoor, onMoveDoor }) => {
     const pressRef = useRef<{
         pointerId: number;
         doorId: string;
@@ -149,7 +150,7 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
     const displayDoors = dragPosition
         ? wall.doors.map((door) => door.id === dragPosition.doorId ? { ...door, position: dragPosition.position } : door)
         : wall.doors;
-    const placements = layoutDoors(wall.points, displayDoors);
+    const placements = layoutDoors(points, displayDoors);
 
     const setPreviewPosition = (doorId: string, position: number) => {
         const next = { doorId, position };
@@ -192,8 +193,8 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
 
         const svg = event.currentTarget.ownerSVGElement;
         const pointer = svg ? screenToMapPoint(svg, event.clientX, event.clientY) : null;
-        const start = wall.points[placement.segmentIndex];
-        const end = wall.points[placement.segmentIndex + 1];
+        const start = points[placement.segmentIndex];
+        const end = points[placement.segmentIndex + 1];
         if (!pointer || !start || !end) return;
         setPreviewPosition(placement.door.id, projectToSegment(pointer, start, end));
     };
@@ -223,8 +224,8 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
 
     return (
         <g>
-            {wall.points.slice(0, -1).map((start, segmentIndex) => {
-                const end = wall.points[segmentIndex + 1];
+            {points.slice(0, -1).map((start, segmentIndex) => {
+                const end = points[segmentIndex + 1];
                 if (!end) return null;
                 const dx = end.x - start.x;
                 const dy = end.y - start.y;
@@ -233,8 +234,9 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
                 const segmentDoors = placements
                     .filter((placement) => placement.segmentIndex === segmentIndex)
                     .sort((a, b) => a.position - b.position);
-                const isVisible = wall.style !== 'invisible';
+                const isVisible = wall.style !== 'invisible' || editMode === 'walls';
                 const strokeDasharray = wall.style === 'temporary' ? '6 4' : undefined;
+                const strokeColor = wall.style === 'invisible' ? "#396ac3" : "white";
                 const strokes: React.ReactNode[] = [];
                 let cursor = 0;
                 for (const placement of isVisible ? segmentDoors : []) {
@@ -246,7 +248,7 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
                                 y1={start.y + dy * cursor / length}
                                 x2={start.x + dx * placement.position / length}
                                 y2={start.y + dy * placement.position / length}
-                                stroke={wall.style === 'temporary' ? '#fbbf24' : 'white'}
+                                stroke={strokeColor}
                                 strokeWidth="2"
                                 strokeDasharray={strokeDasharray}
                                 vectorEffect="non-scaling-stroke"
@@ -263,7 +265,7 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
                             y1={start.y + dy * cursor / length}
                             x2={end.x}
                             y2={end.y}
-                            stroke={wall.style === 'temporary' ? '#fbbf24' : 'white'}
+                            stroke={strokeColor}
                             strokeWidth="2"
                             strokeDasharray={strokeDasharray}
                             vectorEffect="non-scaling-stroke"
@@ -273,7 +275,7 @@ const DoorWall: React.FC<DoorWallProps> = ({ wall, editMode, selectedDoorId, onS
                 return <g key={segmentIndex}>{strokes}</g>;
             })}
             {wall.style !== 'invisible' && placements.map((placement) => {
-                const paths = getDoorPaths(wall, placement);
+                const paths = getDoorPaths(points, placement);
                 if (!paths) return null;
                 const selected = selectedDoorId === placement.door.id;
                 return (

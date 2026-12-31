@@ -11,7 +11,7 @@ import Rooms from "./Rooms";
 import { Walls } from "./Walls";
 import { createMapDocument } from "./MapDocument";
 
-export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?: MapData; draft?: MapDraft; mapName?: string }) {
+export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: { mapData?: MapData; draft?: MapDraft; mapName?: string; editMode?: boolean }) {
     // Divide each mapData into its components
     // Components:
     // rooms (coords, polygons, text)
@@ -19,9 +19,8 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
     // need to make sure that the mapData is editable, so that the user can add/remove components and save the mapData back to the database.
 
     const [controller] = useState(createMapController);
-    const [document] = useState(() => createMapDocument({
-        walls: draft?.geometry.walls ?? mapData?.walls ?? [],
-    }));
+    const [geometry] = useState<MapGeometry>(() => draft?.geometry ?? mapData ?? { rooms: [], nodes: [], edges: [] });
+    const [document] = useState(() => createMapDocument({ geometry }));
     const mapName = mapNameProp ?? draft?.mapName ?? mapData?.mapName ?? 'Untitled';
     const savedMapName = draft?.mapName ?? mapData?.mapName;
     const remainsSaved = (draft?.isSaved ?? Boolean(mapData?.mapId)) &&
@@ -34,12 +33,12 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
     useEffect(() => document.onWallStateChange(setWallState), [document]);
     useEffect(() => {
         const mapId = draft?.mapId ?? mapData?.mapId ?? null;
-        const rooms = draft?.geometry.rooms ?? mapData?.rooms ?? [];
         const tasks = draft?.tasks ?? mapData?.tasks ?? [];
-        const persistDraft = (walls: MapGeometry["walls"], isSaved: boolean) => {
-            const geometry: MapGeometry = {
-                rooms,
-                walls,
+        const persistDraft = (wallState: typeof document.wallState, isSaved: boolean) => {
+            const draftGeometry: MapGeometry = {
+                rooms: wallState.rooms,
+                nodes: wallState.nodes,
+                edges: wallState.edges,
             };
             const draft: MapDraft = {
                 version: 1,
@@ -47,61 +46,67 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
                 isSaved,
                 mapName,
                 updatedAt: new Date().toISOString(),
-                geometry,
+                geometry: draftGeometry,
                 tasks,
             };
             saveMapDraft(draft);
         };
 
-        let previousWalls = document.wallState.walls;
-        persistDraft(previousWalls, remainsSaved);
+        let previousEdges = document.wallState.edges;
+        let previousNodes = document.wallState.nodes;
+        let previousRooms = document.wallState.rooms;
+        persistDraft(document.wallState, remainsSaved);
         return document.onWallStateChange((wallState) => {
-            const geometryChanged = wallState.walls !== previousWalls;
-            previousWalls = wallState.walls;
-            persistDraft(wallState.walls, remainsSaved && !geometryChanged);
+            const geometryChanged = wallState.edges !== previousEdges ||
+                wallState.nodes !== previousNodes ||
+                wallState.rooms !== previousRooms;
+            previousEdges = wallState.edges;
+            previousNodes = wallState.nodes;
+            previousRooms = wallState.rooms;
+            persistDraft(wallState, remainsSaved && !geometryChanged);
         });
     }, [document, draft, mapData, mapName, remainsSaved]);
 
     const selection = controllerState.selection;
     const selectedWall = selection?.type === 'door'
-        ? wallState.walls.find((wall) => wall.id === selection.wallId)
+        ? wallState.edges.find((wall) => wall.id === selection.wallId)
         : selection?.type === 'wall'
-            ? wallState.walls.find((wall) => wall.id === selection.wallId)
-        : undefined;
+            ? wallState.edges.find((wall) => wall.id === selection.wallId)
+            : undefined;
     const selectedDoor = selectedWall?.doors.find((door) => door.id === (selection?.type === 'door' ? selection.doorId : null));
 
     const updateDoor = (update: (door: Door) => Door) => {
         if (selection?.type !== 'door') return;
         const currentWallState = wallState;
-        const wallIndex = currentWallState.walls.findIndex((wall) => wall.id === selection.wallId);
-        const wall = currentWallState.walls[wallIndex];
+        const wallIndex = currentWallState.edges.findIndex((wall) => wall.id === selection.wallId);
+        const wall = currentWallState.edges[wallIndex];
         if (!wall) return;
-        const newWalls = [...currentWallState.walls];
-        newWalls[wallIndex] = {
+        const newEdges = [...currentWallState.edges];
+        newEdges[wallIndex] = {
             ...wall,
             doors: wall.doors.map((door) => door.id === selection.doorId ? update(door) : door),
         };
-        document.updateWallState({ ...currentWallState, walls: newWalls });
+        document.updateWallState({ ...currentWallState, edges: newEdges });
     };
 
     const updateSelectedWall = (update: (wall: MapWall) => MapWall) => {
         if (selection?.type !== 'wall') return;
-        const wallIndex = wallState.walls.findIndex((wall) => wall.id === selection.wallId);
-        const wall = wallState.walls[wallIndex];
+        const wallIndex = wallState.edges.findIndex((wall) => wall.id === selection.wallId);
+        const wall = wallState.edges[wallIndex];
         if (!wall) return;
-        const newWalls = [...wallState.walls];
-        newWalls[wallIndex] = update(wall);
-        document.updateWallState({ ...wallState, walls: newWalls });
+        const newEdges = [...wallState.edges];
+        newEdges[wallIndex] = update(wall);
+        document.updateWallState({ ...wallState, edges: newEdges });
     };
 
     const removeSelectedDoor = () => {
         if (selection?.type !== 'door') return;
         const currentWallState = wallState;
-        const newWalls = currentWallState.walls.map((wall) => wall.id === selection.wallId
+        const newEdges = currentWallState.edges.map((wall) => wall.id === selection.wallId
             ? { ...wall, doors: wall.doors.filter((door) => door.id !== selection.doorId) }
             : wall
         );
-        document.updateWallState({ ...currentWallState, walls: newWalls });
+        document.updateWallState({ ...currentWallState, edges: newEdges });
         controller.setSelection(null);
     };
 
@@ -228,6 +233,19 @@ export default function Map({ mapData, draft, mapName: mapNameProp }: { mapData?
                                                 />
                                             </label>
                                         </div>
+                                    ) : controllerState.editMode === 'walls' ? (
+                                        <label className="flex items-center justify-between gap-3">
+                                            <span>New wall style</span>
+                                            <select
+                                                value={controllerState.wallMode}
+                                                className="border border-white/25 bg-black px-1.5 py-1 text-xs text-white"
+                                                onChange={(event) => controller.setWallMode(event.target.value as WallStyle)}
+                                            >
+                                                <option value="solid">Solid</option>
+                                                <option value="temporary">Temporary</option>
+                                                <option value="invisible">Invisible</option>
+                                            </select>
+                                        </label>
                                     ) : controllerState.editMode === 'doors' && selectedDoor && selectedWall ? (
                                         <div className="flex flex-col gap-2">
                                             <label className="flex items-center justify-between gap-3">

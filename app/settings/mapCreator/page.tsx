@@ -55,7 +55,7 @@ export default function MapCreator() {
                         isSaved: true,
                         mapName: map.mapName ?? 'Untitled',
                         updatedAt: new Date().toISOString(),
-                        geometry: { rooms: map.rooms, walls: map.walls },
+                        geometry: { rooms: map.rooms, nodes: map.nodes, edges: map.edges },
                         tasks: map.tasks,
                     };
                     saveMapDraft(loadedDraft);
@@ -98,7 +98,7 @@ export default function MapCreator() {
             isSaved: false,
             mapName,
             updatedAt: new Date().toISOString(),
-            geometry: { rooms: [], walls: [] },
+            geometry: { rooms: [], nodes: [], edges: [] },
             tasks: [],
         };
 

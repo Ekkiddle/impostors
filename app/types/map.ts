@@ -14,21 +14,13 @@ export interface Door {
   orientation: 'left' | 'right';
 }
 
-export interface MapWall {
-  id: string;
-  points: MapPoint[];
-  doors: Door[];
-  style?: WallStyle;
-  createsRoomBoundary?: boolean;
-}
-
 export type WallStyle = 'solid' | 'temporary' | 'invisible';
 
 export interface MapNodes extends MapPoint {
   id: string;
 }
 
-export interface MapWalls {
+export interface MapWall {
   id: string;
   from: string;
   to: string;
@@ -36,6 +28,8 @@ export interface MapWalls {
   createsRoomBoundary: boolean;
   doors: Door[];
 }
+
+export type MapWalls = MapWall;
 
 export interface MapRoom {
   id: string;
@@ -45,20 +39,25 @@ export interface MapRoom {
 
 export interface MapGeometry {
   rooms: MapRoom[];
-  walls: MapWall[];
+  nodes: MapNodes[];
+  edges: MapWall[];
 }
 
-export interface StoredMapGeometry {
-  rooms: MapRoom[];
-  nodes: MapNodes[];
-  edges: MapWalls[];
-}
+export type StoredMapGeometry = MapGeometry;
 
 export interface MapData extends MapGeometry {
   mapId: string;
   mapImage: string | null;
   tasks: MapTask[];
   mapName?: string;
+}
+
+interface LegacyMapWall {
+  id: string;
+  points: MapPoint[];
+  doors: Door[];
+  style?: WallStyle;
+  createsRoomBoundary?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -96,7 +95,7 @@ function isMapRoom(value: unknown): value is MapRoom {
     isStringArray(value.wallIds);
 }
 
-function isLegacyWall(value: unknown): value is MapWall {
+function isLegacyWall(value: unknown): value is LegacyMapWall {
   return isRecord(value) &&
     typeof value.id === 'string' &&
     Array.isArray(value.points) && value.points.every(isMapPoint) &&
@@ -109,7 +108,7 @@ function isMapNodeRecord(value: unknown): value is MapNodes {
   return isRecord(value) && typeof value.id === 'string' && isMapPoint(value);
 }
 
-function isMapWallRecord(value: unknown): value is MapWalls {
+function isMapWallRecord(value: unknown): value is MapWall {
   return isRecord(value) &&
     typeof value.id === 'string' &&
     typeof value.from === 'string' &&
@@ -126,17 +125,61 @@ function getRoomIssue(rooms: unknown[]): string | null {
   return null;
 }
 
+function pointKey(point: MapPoint) {
+  const x = point.x === 0 ? 0 : point.x;
+  const y = point.y === 0 ? 0 : point.y;
+  return JSON.stringify([x, y]);
+}
+
 function parseLegacyGeometry(value: Record<string, unknown>, mapId: string): MapGeometry {
   if (!Array.isArray(value.rooms)) throw new Error(`Map ${mapId} contains invalid map geometry. rooms must be an array.`);
   const roomIssue = getRoomIssue(value.rooms);
   if (roomIssue) throw new Error(`Map ${mapId} contains invalid map geometry. ${roomIssue}`);
   if (!Array.isArray(value.walls)) throw new Error(`Map ${mapId} contains invalid map geometry. walls must be an array.`);
 
-  for (const [index, wall] of value.walls.entries()) {
-    if (!isLegacyWall(wall)) throw new Error(`Map ${mapId} contains invalid map geometry. walls[${index}] has invalid legacy wall fields.`);
+  const nodesByPoint = new Map<string, MapNodes>();
+  const edges: MapWall[] = [];
+  const edgeIdsByWallId = new Map<string, string[]>();
+  const getNodeId = (point: MapPoint) => {
+    const key = pointKey(point);
+    let node = nodesByPoint.get(key);
+    if (!node) {
+      node = { id: `point:${key}`, ...point };
+      nodesByPoint.set(key, node);
+    }
+    return node.id;
+  };
+
+  for (const [wallIndex, candidate] of value.walls.entries()) {
+    if (!isLegacyWall(candidate)) {
+      throw new Error(`Map ${mapId} contains invalid map geometry. walls[${wallIndex}] has invalid legacy wall fields.`);
+    }
+    const edgeIds: string[] = [];
+    for (let segmentIndex = 0; segmentIndex < candidate.points.length - 1; segmentIndex += 1) {
+      const from = candidate.points[segmentIndex];
+      const to = candidate.points[segmentIndex + 1];
+      if (!from || !to || pointKey(from) === pointKey(to)) continue;
+      const id = candidate.points.length === 2 ? candidate.id : `${candidate.id}:segment:${segmentIndex}`;
+      edges.push({
+        id,
+        from: getNodeId(from),
+        to: getNodeId(to),
+        style: candidate.style ?? 'solid',
+        createsRoomBoundary: candidate.createsRoomBoundary ?? true,
+        doors: candidate.doors
+          .filter((door) => (door.segmentIndex ?? 0) === segmentIndex)
+          .map(({ segmentIndex: _segmentIndex, ...door }) => door),
+      });
+      edgeIds.push(id);
+    }
+    edgeIdsByWallId.set(candidate.id, edgeIds);
   }
 
-  return { rooms: value.rooms, walls: value.walls } as MapGeometry;
+  const rooms = (value.rooms as MapRoom[]).map((room) => ({
+    ...room,
+    wallIds: room.wallIds.flatMap((wallId) => edgeIdsByWallId.get(wallId) ?? [wallId]),
+  }));
+  return { rooms, nodes: [...nodesByPoint.values()], edges };
 }
 
 function parseStoredGeometry(value: Record<string, unknown>, mapId: string): MapGeometry {
@@ -153,76 +196,30 @@ function parseStoredGeometry(value: Record<string, unknown>, mapId: string): Map
     nodes.set(node.id, node);
   }
 
-  const walls: MapWall[] = [];
+  const edges: MapWall[] = [];
   const edgeIds = new Set<string>();
   for (const [index, edge] of value.edges.entries()) {
     if (!isMapWallRecord(edge)) throw new Error(`Map ${mapId} contains invalid map geometry. edges[${index}] has invalid fields.`);
     if (edgeIds.has(edge.id)) throw new Error(`Map ${mapId} contains invalid map geometry. Duplicate edge id "${edge.id}".`);
     edgeIds.add(edge.id);
-    const from = nodes.get(edge.from);
-    const to = nodes.get(edge.to);
-    if (!from || !to) throw new Error(`Map ${mapId} contains invalid map geometry. Edge "${edge.id}" references a missing node.`);
-    walls.push({
-      id: edge.id,
-      points: [{ x: from.x, y: from.y }, { x: to.x, y: to.y }],
-      doors: edge.doors.map((door) => ({ ...door, segmentIndex: 0 })),
-      style: edge.style,
-      createsRoomBoundary: edge.createsRoomBoundary,
-    });
+    if (!nodes.has(edge.from) || !nodes.has(edge.to)) {
+      throw new Error(`Map ${mapId} contains invalid map geometry. Edge "${edge.id}" references a missing node.`);
+    }
+    edges.push(edge);
   }
 
-  return { rooms: value.rooms as MapRoom[], walls };
-}
-
-function coordinateKey(point: MapPoint) {
-  const x = point.x === 0 ? 0 : point.x;
-  const y = point.y === 0 ? 0 : point.y;
-  return JSON.stringify([x, y]);
+  return { rooms: value.rooms as MapRoom[], nodes: [...nodes.values()], edges };
 }
 
 export function serializeMapGeometry(geometry: MapGeometry): StoredMapGeometry {
-  const nodesByKey = new Map<string, MapNodes>();
-  const edges: MapWalls[] = [];
-  const edgeIdsByWallId = new Map<string, string[]>();
-  const getNodeId = (point: MapPoint) => {
-    const key = coordinateKey(point);
-    let node = nodesByKey.get(key);
-    if (!node) {
-      node = { id: `point:${key}`, x: point.x, y: point.y };
-      nodesByKey.set(key, node);
-    }
-    return node.id;
+  return {
+    rooms: geometry.rooms,
+    nodes: geometry.nodes,
+    edges: geometry.edges.map((edge) => ({
+      ...edge,
+      doors: edge.doors.map(({ segmentIndex: _segmentIndex, ...door }) => door),
+    })),
   };
-
-  for (const wall of geometry.walls) {
-    for (let segmentIndex = 0; segmentIndex < wall.points.length - 1; segmentIndex += 1) {
-      const fromPoint = wall.points[segmentIndex];
-      const toPoint = wall.points[segmentIndex + 1];
-      if (!fromPoint || !toPoint || coordinateKey(fromPoint) === coordinateKey(toPoint)) continue;
-      const edgeId = wall.points.length === 2 && segmentIndex === 0
-          ? wall.id
-          : `${wall.id}:segment:${segmentIndex}`;
-      edges.push({
-        id: edgeId,
-        from: getNodeId(fromPoint),
-        to: getNodeId(toPoint),
-        style: wall.style ?? 'solid',
-        createsRoomBoundary: wall.createsRoomBoundary ?? true,
-        doors: wall.doors
-          .filter((door) => (door.segmentIndex ?? 0) === segmentIndex)
-          .map(({ segmentIndex: _segmentIndex, ...door }) => door),
-      });
-      const wallEdgeIds = edgeIdsByWallId.get(wall.id) ?? [];
-      wallEdgeIds.push(edgeId);
-      edgeIdsByWallId.set(wall.id, wallEdgeIds);
-    }
-  }
-
-  const rooms = geometry.rooms.map((room) => ({
-    ...room,
-    wallIds: room.wallIds.flatMap((wallId) => edgeIdsByWallId.get(wallId) ?? [wallId]),
-  }));
-  return { rooms, nodes: [...nodesByKey.values()], edges };
 }
 
 export function parseMapGeometry(value: unknown, mapId: string): MapGeometry {
