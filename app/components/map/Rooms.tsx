@@ -1,15 +1,19 @@
-import { useEffect, useState } from 'react';
-import type { MapNodes, MapPoint, MapWall } from '../../types/map';
+import { useEffect, useRef, useState } from 'react';
+import type { MapNodes, MapPoint, MapRoom, MapWall } from '../../types/map';
+import type { MapController } from './MapController';
 import { addEdge, addNode, createGraph, getGraphFaces } from './Graph';
 import { getDoorPaths, layoutDoors } from './DoorWall';
 import type { MapDocument } from './MapDocument';
+import Room from './Room';
 
 export interface RoomProps {
     mapDocument: MapDocument;
+    mapController: MapController;
 }
 
 export interface DerivedRoom {
     id: string;
+    name: string;
     points: MapPoint[];
     wallIds: string[];
     fillPath: string;
@@ -88,6 +92,7 @@ export function deriveRooms(nodes: MapNodes[], edges: MapWall[]): DerivedRoom[] 
         const boundaryPath = `M ${points.map((point) => `${point.x} ${point.y}`).join(' L ')} Z`;
         return [{
             id: face.id,
+            name: '',
             points,
             wallIds,
             fillPath: [boundaryPath, ...doorSectors].join(' '),
@@ -96,23 +101,91 @@ export function deriveRooms(nodes: MapNodes[], edges: MapWall[]): DerivedRoom[] 
     });
 }
 
-const Rooms = ({ mapDocument }: RoomProps) => {
-    const [rooms, setRooms] = useState(() => deriveRooms(mapDocument.wallState.nodes, mapDocument.wallState.edges));
+function reconcileRoomState(derivedRooms: DerivedRoom[], currentRooms: MapRoom[], createId: (index: number) => string): MapRoom[] {
+    const unmatchedRooms = new Set(currentRooms);
+    return derivedRooms.map((derivedRoom, index) => {
+        let matchingRoom = currentRooms.find((room) =>
+            unmatchedRooms.has(room) &&
+            room.wallIds.length === derivedRoom.wallIds.length &&
+            room.wallIds.every((wallId) => derivedRoom.wallIds.includes(wallId))
+        );
 
-    useEffect(() => mapDocument.onWallStateChange((wallState) => {
-        setRooms(deriveRooms(wallState.nodes, wallState.edges));
-    }), [mapDocument]);
+        if (!matchingRoom) {
+            let bestOverlap = 0;
+            for (const room of unmatchedRooms) {
+                const overlap = room.wallIds.filter((wallId) => derivedRoom.wallIds.includes(wallId)).length;
+                if (overlap > bestOverlap) {
+                    matchingRoom = room;
+                    bestOverlap = overlap;
+                }
+            }
+        }
+
+        if (matchingRoom) unmatchedRooms.delete(matchingRoom);
+        return {
+            id: matchingRoom?.id ?? createId(index),
+            name: matchingRoom?.name ?? '',
+            wallIds: derivedRoom.wallIds,
+            type: matchingRoom?.type ?? 'open'
+        };
+    });
+}
+
+function roomStatesEqual(left: MapRoom[], right: MapRoom[]) {
+    return left.length === right.length && left.every((room, index) => {
+        const other = right[index];
+        return other !== undefined &&
+            room.id === other.id &&
+            room.name === other.name &&
+            room.type === other.type &&
+            room.wallIds.length === other.wallIds.length &&
+            room.wallIds.every((wallId, wallIndex) => wallId === other.wallIds[wallIndex]);
+    });
+}
+
+const Rooms = ({ mapDocument, mapController }: RoomProps) => {
+    const [wallState, setWallState] = useState(mapDocument.wallState);
+    const [roomState, setRoomState] = useState(mapDocument.roomState);
+    const [controllerState, setControllerState] = useState(mapController.getSnapshot());
+    const pathRef = useRef<SVGPathElement>(null);
+    const [box, setBox] = useState<DOMRect | null>(null);
+
+    useEffect(() => mapDocument.onWallStateChange(setWallState), [mapDocument]);
+    useEffect(() => mapDocument.onRoomStateChange(setRoomState), [mapDocument]);
+    useEffect(() => mapController.onStateChanged(setControllerState), [mapController]);
+
+    const derivedRooms = deriveRooms(wallState.nodes, wallState.edges);
+    const persistedRooms = reconcileRoomState(derivedRooms, roomState, (index) => derivedRooms[index]!.id);
+    const rooms = derivedRooms.map((room, index) => ({
+        ...room,
+        ...persistedRooms[index]!,
+    }));
+
+    useEffect(() => {
+        const synchronizedRooms = reconcileRoomState(
+            deriveRooms(wallState.nodes, wallState.edges),
+            roomState,
+            () => crypto.randomUUID()
+        );
+        if (!roomStatesEqual(synchronizedRooms, roomState)) {
+            mapDocument.syncRoomState(synchronizedRooms);
+        }
+    }, [mapDocument, roomState, wallState]);
+
+    const selectedRoomId = controllerState.selection?.type === 'room'
+        ? controllerState.selection.roomId
+        : null;
 
     return (
         <g>
             {rooms.map((room) => (
-                <path
+                <Room
                     key={room.id}
-                    d={room.fillPath}
-                    fill={room.accessibleFromOutside ? '#60a5fa' : '#9ca3af'}
-                    fillOpacity={0.2}
-                    fillRule="evenodd"
-                    pointerEvents="none"
+                    room={room}
+                    selectedRoomId={selectedRoomId}
+                    scale={controllerState.scale}
+                    editMode={controllerState.editMode}
+                    onPointerDown={(roomId) => mapController.setSelection({ type: 'room', roomId })}
                 />
             ))}
         </g>

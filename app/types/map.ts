@@ -1,5 +1,8 @@
 import type { MapTask } from './databaseTypes';
 
+export type WallStyle = 'solid' | 'temporary' | 'invisible';
+export type RoomType = 'open' | 'closed' | 'impostors';
+
 export interface MapPoint {
   x: number;
   y: number;
@@ -13,8 +16,6 @@ export interface Door {
   width: number;
   orientation: 'left' | 'right';
 }
-
-export type WallStyle = 'solid' | 'temporary' | 'invisible';
 
 export interface MapNodes extends MapPoint {
   id: string;
@@ -34,7 +35,9 @@ export type MapWalls = MapWall;
 export interface MapRoom {
   id: string;
   name: string;
+  type: RoomType;
   wallIds: string[];
+  labelPosition?: MapPoint;
 }
 
 export interface MapGeometry {
@@ -50,14 +53,6 @@ export interface MapData extends MapGeometry {
   mapImage: string | null;
   tasks: MapTask[];
   mapName?: string;
-}
-
-interface LegacyMapWall {
-  id: string;
-  points: MapPoint[];
-  doors: Door[];
-  style?: WallStyle;
-  createsRoomBoundary?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -95,15 +90,6 @@ function isMapRoom(value: unknown): value is MapRoom {
     isStringArray(value.wallIds);
 }
 
-function isLegacyWall(value: unknown): value is LegacyMapWall {
-  return isRecord(value) &&
-    typeof value.id === 'string' &&
-    Array.isArray(value.points) && value.points.every(isMapPoint) &&
-    Array.isArray(value.doors) && value.doors.every(isDoor) &&
-    (value.style === undefined || isWallStyle(value.style)) &&
-    (value.createsRoomBoundary === undefined || typeof value.createsRoomBoundary === 'boolean');
-}
-
 function isMapNodeRecord(value: unknown): value is MapNodes {
   return isRecord(value) && typeof value.id === 'string' && isMapPoint(value);
 }
@@ -123,63 +109,6 @@ function getRoomIssue(rooms: unknown[]): string | null {
     if (!isMapRoom(room)) return `rooms[${index}] has invalid room fields.`;
   }
   return null;
-}
-
-function pointKey(point: MapPoint) {
-  const x = point.x === 0 ? 0 : point.x;
-  const y = point.y === 0 ? 0 : point.y;
-  return JSON.stringify([x, y]);
-}
-
-function parseLegacyGeometry(value: Record<string, unknown>, mapId: string): MapGeometry {
-  if (!Array.isArray(value.rooms)) throw new Error(`Map ${mapId} contains invalid map geometry. rooms must be an array.`);
-  const roomIssue = getRoomIssue(value.rooms);
-  if (roomIssue) throw new Error(`Map ${mapId} contains invalid map geometry. ${roomIssue}`);
-  if (!Array.isArray(value.walls)) throw new Error(`Map ${mapId} contains invalid map geometry. walls must be an array.`);
-
-  const nodesByPoint = new Map<string, MapNodes>();
-  const edges: MapWall[] = [];
-  const edgeIdsByWallId = new Map<string, string[]>();
-  const getNodeId = (point: MapPoint) => {
-    const key = pointKey(point);
-    let node = nodesByPoint.get(key);
-    if (!node) {
-      node = { id: `point:${key}`, ...point };
-      nodesByPoint.set(key, node);
-    }
-    return node.id;
-  };
-
-  for (const [wallIndex, candidate] of value.walls.entries()) {
-    if (!isLegacyWall(candidate)) {
-      throw new Error(`Map ${mapId} contains invalid map geometry. walls[${wallIndex}] has invalid legacy wall fields.`);
-    }
-    const edgeIds: string[] = [];
-    for (let segmentIndex = 0; segmentIndex < candidate.points.length - 1; segmentIndex += 1) {
-      const from = candidate.points[segmentIndex];
-      const to = candidate.points[segmentIndex + 1];
-      if (!from || !to || pointKey(from) === pointKey(to)) continue;
-      const id = candidate.points.length === 2 ? candidate.id : `${candidate.id}:segment:${segmentIndex}`;
-      edges.push({
-        id,
-        from: getNodeId(from),
-        to: getNodeId(to),
-        style: candidate.style ?? 'solid',
-        createsRoomBoundary: candidate.createsRoomBoundary ?? true,
-        doors: candidate.doors
-          .filter((door) => (door.segmentIndex ?? 0) === segmentIndex)
-          .map(({ segmentIndex: _segmentIndex, ...door }) => door),
-      });
-      edgeIds.push(id);
-    }
-    edgeIdsByWallId.set(candidate.id, edgeIds);
-  }
-
-  const rooms = (value.rooms as MapRoom[]).map((room) => ({
-    ...room,
-    wallIds: room.wallIds.flatMap((wallId) => edgeIdsByWallId.get(wallId) ?? [wallId]),
-  }));
-  return { rooms, nodes: [...nodesByPoint.values()], edges };
 }
 
 function parseStoredGeometry(value: Record<string, unknown>, mapId: string): MapGeometry {
@@ -225,9 +154,8 @@ export function serializeMapGeometry(geometry: MapGeometry): StoredMapGeometry {
 export function parseMapGeometry(value: unknown, mapId: string): MapGeometry {
   if (!isRecord(value)) throw new Error(`Map ${mapId} contains invalid map geometry. map_data must be an object.`);
   try {
-    return Array.isArray(value.nodes) || Array.isArray(value.edges)
-      ? parseStoredGeometry(value, mapId)
-      : parseLegacyGeometry(value, mapId);
+    if ('walls' in value) throw new Error(`Map ${mapId} contains unsupported map geometry. Use nodes and edges instead of walls.`);
+    return parseStoredGeometry(value, mapId);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown geometry validation error.';
     console.error(`[Map geometry] ${message}`);

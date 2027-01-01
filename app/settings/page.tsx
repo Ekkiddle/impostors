@@ -8,12 +8,13 @@ import Link from "next/link";
 import SpaceBackground from "../components/SpaceBackground";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { clearMapDraft, getUnsavedMapDraft, type MapDraft } from "../components/map/MapDraft";
+import { clearMapDraft, getUnsavedMapDraft, getUnsavedMapDrafts, type MapDraft } from "../components/map/MapDraft";
 import SupabaseManager, { type MapSummary } from "../game/supabaseManager";
 
 export default function MapSettings() {
     const router = useRouter();
     const [unsavedDraft, setUnsavedDraft] = useState<MapDraft | null>(null);
+    const [unsavedDrafts, setUnsavedDrafts] = useState<MapDraft[]>([]);
     const [createPromptOpen, setCreatePromptOpen] = useState(false);
     const [pickerOpen, setPickerOpen] = useState(false);
     const [maps, setMaps] = useState<MapSummary[]>([]);
@@ -31,7 +32,9 @@ export default function MapSettings() {
     };
 
     const openMapPicker = async () => {
-        setUnsavedDraft(getUnsavedMapDraft());
+        const drafts = getUnsavedMapDrafts();
+        setUnsavedDraft(drafts[0] ?? null);
+        setUnsavedDrafts(drafts);
         setPickerOpen(true);
         setMapsLoading(true);
         setMapsError(null);
@@ -45,9 +48,9 @@ export default function MapSettings() {
         }
     };
 
-    const resumeDraft = () => {
-        if (!unsavedDraft) return;
-        const draftId = unsavedDraft.mapId ?? 'new';
+    const resumeDraft = (draft: MapDraft | null = unsavedDraft) => {
+        if (!draft) return;
+        const draftId = draft.mapId ?? 'new';
         router.push(`/settings/mapCreator?resumeDraft=${encodeURIComponent(draftId)}`);
     };
 
@@ -103,7 +106,7 @@ export default function MapSettings() {
                             <button type="button" className="border border-slate-400 px-3 py-2 hover:bg-white/10" onClick={() => setCreatePromptOpen(false)}>
                                 Cancel
                             </button>
-                            <button type="button" className="border border-emerald-400 bg-emerald-950 px-3 py-2 hover:bg-emerald-900" onClick={resumeDraft}>
+                            <button type="button" className="border border-emerald-400 bg-emerald-950 px-3 py-2 hover:bg-emerald-900" onClick={() => resumeDraft()}>
                                 Resume draft
                             </button>
                             <button type="button" className="border border-red-300/60 bg-red-950 px-3 py-2 hover:bg-red-900" onClick={discardDraftAndCreate}>
@@ -123,30 +126,51 @@ export default function MapSettings() {
                             </button>
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
-                            {unsavedDraft && (
-                                <button
-                                    type="button"
-                                    className="mb-2 flex w-full items-center justify-between border border-amber-300/50 bg-amber-950/50 px-4 py-3 text-left hover:bg-amber-900/60"
-                                    onClick={resumeDraft}
-                                >
-                                    <span>{unsavedDraft.mapName || 'Untitled'} <span className="ml-2 text-xs text-amber-200">Unsaved draft</span></span>
-                                    <span aria-hidden="true">›</span>
-                                </button>
-                            )}
+                            {unsavedDrafts
+                                .filter((draft) => !draft.mapId || !maps.some((map) => map.mapId === draft.mapId))
+                                .map((draft) => (
+                                    <button
+                                        key={draft.mapId ?? 'new-draft'}
+                                        type="button"
+                                        className="mb-2 flex w-full items-center justify-between border border-amber-300/50 bg-amber-950/50 px-4 py-3 text-left hover:bg-amber-900/60"
+                                        onClick={() => resumeDraft(draft)}
+                                    >
+                                        <span>{draft.mapName || 'Untitled'}-draft <span className="ml-2 text-xs text-amber-200">Unsaved draft</span></span>
+                                        <span aria-hidden="true">›</span>
+                                    </button>
+                                ))}
                             {mapsLoading && <p className="p-4 text-center text-sm text-white/70">Loading maps...</p>}
                             {mapsError && <p role="alert" className="p-4 text-sm text-red-300">{mapsError}</p>}
                             {!mapsLoading && !mapsError && maps.length === 0 && <p className="p-4 text-sm text-white/60">No database maps found.</p>}
-                            {!mapsLoading && !mapsError && maps.map((map) => (
-                                <button
-                                    key={map.mapId}
-                                    type="button"
-                                    className="mb-2 flex w-full items-center justify-between border border-white/20 px-4 py-3 text-left hover:bg-white/10"
-                                    onClick={() => router.push(`/settings/mapCreator?mapId=${encodeURIComponent(map.mapId)}`)}
-                                >
-                                    <span>{map.mapName}</span>
-                                    <span aria-hidden="true">›</span>
-                                </button>
-                            ))}
+                            {!mapsLoading && !mapsError && maps.map((map) => {
+                                const draft = unsavedDrafts.find((candidate) => candidate.mapId === map.mapId);
+                                return (
+                                    <div key={map.mapId} className="mb-2 grid grid-cols-2 gap-2">
+                                        <button
+                                            type="button"
+                                            aria-label={`Open ${map.mapName} database version`}
+                                            className="flex items-center justify-between border border-white/20 px-4 py-3 text-left hover:bg-white/10"
+                                            onClick={() => router.push(`/settings/mapCreator?mapId=${encodeURIComponent(map.mapId)}`)}
+                                        >
+                                            <span>{map.mapName}</span>
+                                            <span aria-hidden="true">›</span>
+                                        </button>
+                                        {draft ? (
+                                            <button
+                                                type="button"
+                                                aria-label={`Open ${draft.mapName || map.mapName} draft`}
+                                                className="flex items-center justify-between border border-amber-300/50 bg-amber-950/50 px-4 py-3 text-left hover:bg-amber-900/60"
+                                                onClick={() => resumeDraft(draft)}
+                                            >
+                                                <span>{draft.mapName || map.mapName}-draft</span>
+                                                <span aria-hidden="true">›</span>
+                                            </button>
+                                        ) : (
+                                            <div aria-hidden="true" />
+                                        )}
+                                    </div>
+                                );
+                            })}
                         </div>
                     </section>
                 </div>

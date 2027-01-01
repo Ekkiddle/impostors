@@ -72,11 +72,7 @@ function splitEdgeAtPoint(state: WallState, edgeIndex: number, point: MapPoint):
     const rightEdge = { ...edge, id: newEdgeId, from: node.id, doors: rightDoors };
     const edges = [...state.edges];
     edges.splice(edgeIndex, 1, leftEdge, rightEdge);
-    const rooms = state.rooms.map((room) => ({
-        ...room,
-        wallIds: room.wallIds.flatMap((wallId) => wallId === edge.id ? [edge.id, newEdgeId] : [wallId]),
-    }));
-    return { ...state, nodes: [...state.nodes, node], edges, rooms };
+    return { ...state, nodes: [...state.nodes, node], edges };
 }
 
 export const Walls: React.FC<WallProps> = ({ mapController, mapDocument }) => {
@@ -203,22 +199,13 @@ export const Walls: React.FC<WallProps> = ({ mapController, mapDocument }) => {
         const selected = mapController.getSnapshot().selection;
         if (selected?.type === "wall") {
             const edges = current.edges.filter((edge) => edge.id !== selected.wallId);
-            const rooms = current.rooms.map((room) => ({
-                ...room,
-                wallIds: room.wallIds.filter((wallId) => wallId !== selected.wallId),
-            }));
-            mapDocument.updateWallState({ ...current, edges, rooms, lastNodeId: null });
+            mapDocument.updateWallState({ ...current, edges, lastNodeId: null });
             return;
         }
         if (current.lastNodeId) {
             const edges = current.edges.filter((edge) => edge.from !== current.lastNodeId && edge.to !== current.lastNodeId);
-            const connectedIds = new Set(current.edges.filter((edge) => edge.from === current.lastNodeId || edge.to === current.lastNodeId).map((edge) => edge.id));
-            const rooms = current.rooms.map((room) => ({
-                ...room,
-                wallIds: room.wallIds.filter((wallId) => !connectedIds.has(wallId)),
-            }));
             const nodes = current.nodes.filter((node) => node.id !== current.lastNodeId);
-            mapDocument.updateWallState({ ...current, nodes, edges, rooms, lastNodeId: null });
+            mapDocument.updateWallState({ ...current, nodes, edges, lastNodeId: null });
         }
     }), [mapController, mapDocument]);
 
@@ -282,7 +269,7 @@ export const Walls: React.FC<WallProps> = ({ mapController, mapDocument }) => {
                             pointerEvents="stroke"
                             vectorEffect="non-scaling-stroke"
                             onPointerDown={(event) => {
-                                if (editMode === "doors") return;
+                                if (editMode !== "walls") return;
                                 event.stopPropagation();
                                 event.preventDefault();
                                 event.currentTarget.setPointerCapture(event.pointerId);

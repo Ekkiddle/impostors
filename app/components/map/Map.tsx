@@ -3,21 +3,21 @@
 
 import { useEffect, useState } from "react";
 import { MdCancel, MdCheckCircle, MdExpandLess, MdExpandMore, MdRedo, MdUndo } from "react-icons/md";
-import type { Door, MapData, MapGeometry, MapWall, WallStyle } from "../../types/map";
+import type { Door, MapData, MapGeometry, MapWall, RoomType, WallStyle } from "../../types/map";
 import { MapCanvas } from "./MapCanvas";
 import { createMapController } from "./MapController";
 import { saveMapDraft, type MapDraft } from "./MapDraft";
 import Rooms from "./Rooms";
 import { Walls } from "./Walls";
-import { createMapDocument } from "./MapDocument";
+import { createMapDocument, type MapDocumentState } from "./MapDocument";
 
-export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: { mapData?: MapData; draft?: MapDraft; mapName?: string; editMode?: boolean }) {
-    // Divide each mapData into its components
-    // Components:
-    // rooms (coords, polygons, text)
-    // tasks (coords (in a room) + task type + task data)
-    // need to make sure that the mapData is editable, so that the user can add/remove components and save the mapData back to the database.
-
+export default function Map({ mapData, draft, mapName: mapNameProp, editable, onDraftChange }: {
+    mapData?: MapData;
+    draft?: MapDraft;
+    mapName?: string;
+    editable?: boolean;
+    onDraftChange?: (draft: MapDraft) => void;
+}) {
     const [controller] = useState(createMapController);
     const [geometry] = useState<MapGeometry>(() => draft?.geometry ?? mapData ?? { rooms: [], nodes: [], edges: [] });
     const [document] = useState(() => createMapDocument({ geometry }));
@@ -27,20 +27,22 @@ export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: 
         (savedMapName === undefined || mapName === savedMapName);
     const [controllerState, setControllerState] = useState(controller.getSnapshot());
     const [wallState, setWallState] = useState(document.wallState);
+    const [roomState, setRoomState] = useState(document.roomState);
     const [menuExpanded, setMenuExpanded] = useState(true);
 
     useEffect(() => controller.onStateChanged(setControllerState), [controller]);
     useEffect(() => document.onWallStateChange(setWallState), [document]);
+    useEffect(() => document.onRoomStateChange(setRoomState), [document]);
     useEffect(() => {
         const mapId = draft?.mapId ?? mapData?.mapId ?? null;
         const tasks = draft?.tasks ?? mapData?.tasks ?? [];
-        const persistDraft = (wallState: typeof document.wallState, isSaved: boolean) => {
+        const persistDraft = (state: MapDocumentState, isSaved: boolean) => {
             const draftGeometry: MapGeometry = {
-                rooms: wallState.rooms,
-                nodes: wallState.nodes,
-                edges: wallState.edges,
+                rooms: state.roomState,
+                nodes: state.wallState.nodes,
+                edges: state.wallState.edges,
             };
-            const draft: MapDraft = {
+            const updatedDraft: MapDraft = {
                 version: 1,
                 mapId,
                 isSaved,
@@ -49,23 +51,25 @@ export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: 
                 geometry: draftGeometry,
                 tasks,
             };
-            saveMapDraft(draft);
+            saveMapDraft(updatedDraft);
+            return updatedDraft;
         };
 
         let previousEdges = document.wallState.edges;
         let previousNodes = document.wallState.nodes;
-        let previousRooms = document.wallState.rooms;
-        persistDraft(document.wallState, remainsSaved);
-        return document.onWallStateChange((wallState) => {
-            const geometryChanged = wallState.edges !== previousEdges ||
-                wallState.nodes !== previousNodes ||
-                wallState.rooms !== previousRooms;
-            previousEdges = wallState.edges;
-            previousNodes = wallState.nodes;
-            previousRooms = wallState.rooms;
-            persistDraft(wallState, remainsSaved && !geometryChanged);
+        let previousRooms = document.roomState;
+        persistDraft({ wallState: document.wallState, roomState: document.roomState }, remainsSaved);
+        return document.onMapUpdate((state) => {
+            const geometryChanged = state.wallState.edges !== previousEdges ||
+                state.wallState.nodes !== previousNodes ||
+                state.roomState !== previousRooms;
+            previousEdges = state.wallState.edges;
+            previousNodes = state.wallState.nodes;
+            previousRooms = state.roomState;
+            const updatedDraft = persistDraft(state, remainsSaved && !geometryChanged);
+            onDraftChange?.(updatedDraft);
         });
-    }, [document, draft, mapData, mapName, remainsSaved]);
+    }, [document, draft, mapData, mapName, remainsSaved, onDraftChange]);
 
     const selection = controllerState.selection;
     const selectedWall = selection?.type === 'door'
@@ -74,6 +78,9 @@ export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: 
             ? wallState.edges.find((wall) => wall.id === selection.wallId)
             : undefined;
     const selectedDoor = selectedWall?.doors.find((door) => door.id === (selection?.type === 'door' ? selection.doorId : null));
+    const selectedRoom = selection?.type === 'room'
+        ? roomState.find((room) => room.id === selection.roomId)
+        : undefined;
 
     const updateDoor = (update: (door: Door) => Door) => {
         if (selection?.type !== 'door') return;
@@ -110,7 +117,7 @@ export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: 
         controller.setSelection(null);
     };
 
-    const changeEditMode = (mode: 'walls' | 'doors') => {
+    const changeEditMode = (mode: 'walls' | 'doors' | 'rooms' | 'tasks') => {
         if (controllerState.editMode === mode) return;
         document.accept();
         controller.setEditMode(mode);
@@ -177,25 +184,45 @@ export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: 
                             </button>
                         </div>
                     </div>
-                    <div role="tablist" aria-label="Map editing mode" className="grid h-8 grid-cols-[1fr_1fr_2.5rem] items-stretch border-b border-white/15">
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={controllerState.editMode === 'walls'}
-                            className={`cursor-pointer border-r border-white/15 px-3 ${controllerState.editMode === 'walls' ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10'}`}
-                            onClick={() => changeEditMode('walls')}
-                        >
-                            Walls
-                        </button>
-                        <button
-                            type="button"
-                            role="tab"
-                            aria-selected={controllerState.editMode === 'doors'}
-                            className={`cursor-pointer border-r border-white/15 px-3 ${controllerState.editMode === 'doors' ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10'}`}
-                            onClick={() => changeEditMode('doors')}
-                        >
-                            Doors
-                        </button>
+                    <div role="tablist" aria-label="Map editing mode" className="grid h-8 grid-cols-[minmax(0,1fr)_2.5rem] items-stretch border-b border-white/15">
+                        <div className="flex min-w-0 overflow-x-auto">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={controllerState.editMode === 'walls'}
+                                className={`shrink-0 cursor-pointer border-r border-white/15 px-3 ${controllerState.editMode === 'walls' ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10'}`}
+                                onClick={() => changeEditMode('walls')}
+                            >
+                                Walls
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={controllerState.editMode === 'doors'}
+                                className={`shrink-0 cursor-pointer border-r border-white/15 px-3 ${controllerState.editMode === 'doors' ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10'}`}
+                                onClick={() => changeEditMode('doors')}
+                            >
+                                Doors
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={controllerState.editMode === 'rooms'}
+                                className={`shrink-0 cursor-pointer border-r border-white/15 px-3 ${controllerState.editMode === 'rooms' ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10'}`}
+                                onClick={() => changeEditMode('rooms')}
+                            >
+                                Rooms
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                className={`shrink-0 cursor-pointer border-r border-white/15 px-3 ${controllerState.editMode === 'tasks' ? 'bg-white/15 text-white' : 'text-white/70 hover:bg-white/10'}`}
+                                onClick={() => changeEditMode('tasks')}
+                            >
+                                Tasks
+
+                            </button>
+                        </div>
                         <button
                             type="button"
                             aria-label={menuExpanded ? 'Collapse editing menu' : 'Expand editing menu'}
@@ -290,6 +317,41 @@ export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: 
                                         </div>
                                     ) : controllerState.editMode === 'doors' ? (
                                         <div className="text-white/60">No door selected</div>
+                                    ) : controllerState.editMode === 'rooms' ? (
+                                        selectedRoom ? (
+                                            <div>
+                                                <label className="flex items-center justify-between gap-3">
+                                                    <span>Room label</span>
+                                                    <input
+                                                        type="text"
+                                                        aria-label="Room label"
+                                                        value={selectedRoom.name}
+                                                        maxLength={80}
+                                                        className="w-36 border border-white/25 bg-black px-1.5 py-1 text-xs text-white"
+                                                        onChange={(event) => document.updateRoomState(roomState.map((room) =>
+                                                            room.id === selectedRoom.id ? { ...room, name: event.target.value } : room
+                                                        ))}
+                                                    />
+                                                </label>
+                                                <label className="flex items-center justify-between gap-3">
+                                                    <span>Room type</span>
+                                                    <select
+                                                        aria-label="Room type"
+                                                        value={selectedRoom.type ?? 'open'}
+                                                        className="w-36 border border-white/25 bg-black px-1.5 py-1 text-xs text-white"
+                                                        onChange={(event) => document.updateRoomState(roomState.map((room) =>
+                                                            room.id === selectedRoom.id ? { ...room, type: event.target.value as RoomType } : room
+                                                        ))}
+                                                    >
+                                                        <option value="open">Open</option>
+                                                        <option value="closed">Closed</option>
+                                                        <option value="impostors">Impostors</option>
+                                                    </select>
+                                                </label>
+                                            </div>
+                                        ) : (
+                                            <div className="text-white/60">No room selected</div>
+                                        )
                                     ) : null}
                                 </div>
                             </div>
@@ -301,7 +363,7 @@ export default function Map({ mapData, draft, mapName: mapNameProp, editMode }: 
                 className="w-full h-full"
                 mapController={controller}
             >
-                <Rooms mapDocument={document} />
+                <Rooms mapController={controller} mapDocument={document} />
                 <Walls mapController={controller} mapDocument={document} />
             </MapCanvas>
         </div>

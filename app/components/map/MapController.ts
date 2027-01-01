@@ -1,6 +1,6 @@
 import type { MapPoint, WallStyle } from '../../types/map';
 
-export type MapEditMode = 'walls' | 'doors';
+export type MapEditMode = 'walls' | 'doors' | 'rooms' | 'tasks';
 
 export interface DoorSelection {
     type: 'door';
@@ -13,7 +13,17 @@ export interface WallSelection {
     wallId: string;
 }
 
-export type MapSelection = DoorSelection | WallSelection | null;
+export interface RoomSelection {
+    type: 'room';
+    roomId: string;
+}
+
+export interface TaskSelection {
+    type: 'task';
+    taskId: string;
+}
+
+export type MapSelection = DoorSelection | WallSelection | RoomSelection | TaskSelection | null;
 
 export interface MapState {
     scale: number;
@@ -107,11 +117,11 @@ export const createMapController = (): MapController => {
             // do something -> decide who takes control of the touch if any
         },
         handlePointerMove: (point, pointerId) => {
-            notifyWallMove(point, pointerId);
+            if (state.editMode === "walls") notifyWallMove(point, pointerId);
         },
         handlePointerUp: (point, rawPoint) => {
             // pass the touch to the person who is using it at the moment
-            if (point) notifyWallTouch(point, rawPoint);
+            if (point && state.editMode === "walls") notifyWallTouch(point, rawPoint);
         },
         onStateChanged: (callback) => {
             stateSubscribers.push(callback);

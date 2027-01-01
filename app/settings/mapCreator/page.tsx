@@ -5,6 +5,7 @@ import Map from "@/app/components/map/Map";
 import { clearMapDraft, getMapDraft, saveMapDraft, type MapDraft } from "@/app/components/map/MapDraft";
 import SupabaseManager from "@/app/game/supabaseManager";
 import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 
 type CreatorMode = "checking" | "resume" | "new";
@@ -29,10 +30,7 @@ export default function MapCreator() {
             const cachedDraft = requestedDraftId
                 ? getMapDraft(requestedDraftId === 'new' ? null : requestedDraftId)
                 : requestedMapId
-                    ? (() => {
-                        const mapDraft = getMapDraft(requestedMapId);
-                        return mapDraft?.isSaved ? mapDraft : null;
-                    })()
+                    ? null
                     : (() => {
                         const activeDraft = getMapDraft();
                         return requestedNewMap && activeDraft?.isSaved ? null : activeDraft;
@@ -58,7 +56,6 @@ export default function MapCreator() {
                         geometry: { rooms: map.rooms, nodes: map.nodes, edges: map.edges },
                         tasks: map.tasks,
                     };
-                    saveMapDraft(loadedDraft);
                     setDraft(loadedDraft);
                     setMapName(loadedDraft.mapName ?? 'Untitled');
                     setMode('resume');
@@ -92,7 +89,7 @@ export default function MapCreator() {
             return;
         }
 
-        const currentDraft = getMapDraft(draft?.mapId ?? null) ?? draft ?? {
+        const currentDraft = draft ?? getMapDraft(null) ?? {
             version: 1 as const,
             mapId: null,
             isSaved: false,
@@ -132,6 +129,9 @@ export default function MapCreator() {
             setSavePromptOpen(false);
             setMode("resume");
             setSaveMessage("Saved to database");
+            setTimeout(() => {
+                setSaveMessage(null);
+            }, 3000);
         } catch (error) {
             setSaveError(error instanceof Error ? error.message : "Could not save this map.");
         } finally {
@@ -142,7 +142,7 @@ export default function MapCreator() {
     const handleSaveClick = () => {
         setSaveError(null);
         setSaveMessage(null);
-        const currentDraft = getMapDraft(draft?.mapId ?? null) ?? draft ?? getMapDraft();
+        const currentDraft = draft ?? getMapDraft(null);
         if (currentDraft?.mapId) {
             void saveMap(mapName);
             return;
@@ -186,12 +186,26 @@ export default function MapCreator() {
             </header>
             <div className="map-creator-content min-h-0 min-w-0 flex-1">
                 {saveError && <div role="alert" className="absolute bottom-3 left-1/2 z-50 -translate-x-1/2 border border-red-300/50 bg-red-950 px-3 py-2 text-sm text-red-100">{saveError}</div>}
-                {saveMessage && <div role="status" className="absolute bottom-3 left-1/2 z-30 -translate-x-1/2 border border-emerald-300/50 bg-emerald-950 px-3 py-2 text-sm text-emerald-100">{saveMessage}</div>}
+                <AnimatePresence>
+                    {saveMessage && (
+                        <motion.div
+                            key="save-message"
+                            role="status"
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.25, ease: "easeInOut" }}
+                            className="absolute bottom-3 left-1/2 z-30 -translate-x-1/2 border border-emerald-300/50 bg-emerald-950 px-3 py-2 text-sm text-emerald-100"
+                        >
+                            {saveMessage}
+                        </motion.div>
+                    )}
+                </AnimatePresence>
                 {mode === "checking" && (
                     <div className="flex h-full items-center justify-center text-white">Checking for a saved draft...</div>
                 )}
-                {mode === "resume" && draft && <Map draft={draft} mapName={mapName} />}
-                {mode === "new" && <Map mapName={mapName} />}
+                {mode === "resume" && draft && <Map draft={draft} mapName={mapName} onDraftChange={setDraft} />}
+                {mode === "new" && <Map mapName={mapName} onDraftChange={setDraft} />}
             </div>
             {savePromptOpen && (
                 <div className="absolute inset-0 z-[60] flex items-center justify-center bg-black/70 p-4">
