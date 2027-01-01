@@ -14,7 +14,6 @@ import SupabaseManager, { type MapSummary } from "../game/supabaseManager";
 export default function MapSettings() {
     const router = useRouter();
     const [unsavedDraft, setUnsavedDraft] = useState<MapDraft | null>(null);
-    const [unsavedDrafts, setUnsavedDrafts] = useState<MapDraft[]>([]);
     const [createPromptOpen, setCreatePromptOpen] = useState(false);
     const [pickerOpen, setPickerOpen] = useState(false);
     const [maps, setMaps] = useState<MapSummary[]>([]);
@@ -34,7 +33,6 @@ export default function MapSettings() {
     const openMapPicker = async () => {
         const drafts = getUnsavedMapDrafts();
         setUnsavedDraft(drafts[0] ?? null);
-        setUnsavedDrafts(drafts);
         setPickerOpen(true);
         setMapsLoading(true);
         setMapsError(null);
@@ -126,49 +124,31 @@ export default function MapSettings() {
                             </button>
                         </div>
                         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
-                            {unsavedDrafts
-                                .filter((draft) => !draft.mapId || !maps.some((map) => map.mapId === draft.mapId))
-                                .map((draft) => (
-                                    <button
-                                        key={draft.mapId ?? 'new-draft'}
-                                        type="button"
-                                        className="mb-2 flex w-full items-center justify-between border border-amber-300/50 bg-amber-950/50 px-4 py-3 text-left hover:bg-amber-900/60"
-                                        onClick={() => resumeDraft(draft)}
-                                    >
-                                        <span>{draft.mapName || 'Untitled'}-draft <span className="ml-2 text-xs text-amber-200">Unsaved draft</span></span>
-                                        <span aria-hidden="true">›</span>
-                                    </button>
-                                ))}
                             {mapsLoading && <p className="p-4 text-center text-sm text-white/70">Loading maps...</p>}
                             {mapsError && <p role="alert" className="p-4 text-sm text-red-300">{mapsError}</p>}
+                            {!mapsLoading && unsavedDraft && (
+                                <button
+                                    type="button"
+                                    aria-label={`Open ${unsavedDraft?.mapName}`}
+                                    className="flex items-center justify-between w-full border border-2 border-yellow-400/60 text-yellow-400 px-4 py-3 text-left hover:bg-white/10"
+                                    onClick={() => resumeDraft()}
+                                >
+                                    <span>{unsavedDraft?.mapName} - Draft</span>
+                                    <span aria-hidden="true">›</span>
+                                </button>
+                            )}
                             {!mapsLoading && !mapsError && maps.length === 0 && <p className="p-4 text-sm text-white/60">No database maps found.</p>}
                             {!mapsLoading && !mapsError && maps.map((map) => {
-                                const draft = unsavedDrafts.find((candidate) => candidate.mapId === map.mapId);
                                 return (
-                                    <div key={map.mapId} className="mb-2 grid grid-cols-2 gap-2">
-                                        <button
-                                            type="button"
-                                            aria-label={`Open ${map.mapName} database version`}
-                                            className="flex items-center justify-between border border-white/20 px-4 py-3 text-left hover:bg-white/10"
-                                            onClick={() => router.push(`/settings/mapCreator?mapId=${encodeURIComponent(map.mapId)}`)}
-                                        >
-                                            <span>{map.mapName}</span>
-                                            <span aria-hidden="true">›</span>
-                                        </button>
-                                        {draft ? (
-                                            <button
-                                                type="button"
-                                                aria-label={`Open ${draft.mapName || map.mapName} draft`}
-                                                className="flex items-center justify-between border border-amber-300/50 bg-amber-950/50 px-4 py-3 text-left hover:bg-amber-900/60"
-                                                onClick={() => resumeDraft(draft)}
-                                            >
-                                                <span>{draft.mapName || map.mapName}-draft</span>
-                                                <span aria-hidden="true">›</span>
-                                            </button>
-                                        ) : (
-                                            <div aria-hidden="true" />
-                                        )}
-                                    </div>
+                                    <button
+                                        type="button"
+                                        aria-label={`Open ${map.mapName} database version`}
+                                        className="flex items-center justify-between w-full border border-white/20 px-4 py-3 text-left hover:bg-white/10"
+                                        onClick={() => router.push(`/settings/mapCreator?mapId=${encodeURIComponent(map.mapId)}`)}
+                                    >
+                                        <span>{map.mapName}</span>
+                                        <span aria-hidden="true">›</span>
+                                    </button>
                                 );
                             })}
                         </div>
